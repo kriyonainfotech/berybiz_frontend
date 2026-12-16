@@ -5,6 +5,7 @@ import Dropdown from './Dropdown.jsx';
 import { CameraCapture } from './RoFilter.jsx';
 import MaterialActions, { IconActionButton } from './MaterialActions.jsx';
 import { readView, saveView } from '../viewStorage.js';
+import { apiUrl } from '../api.js';
 import { formatMaterialDate } from './materialDate.js';
 
 const tabLabels = {
@@ -143,7 +144,7 @@ export default function Machinery({ api, Dialog, admin, actions, onOpenTasks, re
   const oilingPageCount = Math.max(1, Math.ceil(oilingRows.length / oilingPageSize));
   const visibleOilingPage = Math.min(oilingPage, oilingPageCount);
   const shownOilingRows = oilingRows.slice((visibleOilingPage - 1) * oilingPageSize, visibleOilingPage * oilingPageSize);
-  const attachment = (kind, id, label) => <a href={'/api/machinery/attachments/' + kind + '/' + encodeURIComponent(id)}
+  const attachment = (kind, id, label) => <a href={apiUrl('/api/machinery/attachments/' + kind + '/' + encodeURIComponent(id))}
     target="_blank" rel="noreferrer">{label}</a>;
   const expandedMachine = shownOilingRows.find(({ machine }) => machine._id === expandedOilingId)?.machine;
   const expandedHistory = expandedMachine ? [

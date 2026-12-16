@@ -4,6 +4,7 @@ import ExpiryCalendar from './ExpiryCalendar.jsx';
 import PageHeader from './PageHeader.jsx';
 import MaterialActions, { IconActionButton } from './MaterialActions.jsx';
 import { readView, saveView } from '../viewStorage.js';
+import { apiUrl } from '../api.js';
 import './FactoryOperations.css';
 
 const money = (paise) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(paise / 100);
@@ -173,7 +174,7 @@ export function SopRules({ api, Dialog, admin, viewKey }) {
               onEdit={() => open('edit-point', group, point)} onDelete={() => open('delete-point', group, point)} />}
           </li>)}
         </ol> : <p className="muted">No points in this group yet.</p>}
-        {group.hasAttachment && <a href={'/api/sops/' + encodeURIComponent(group.id) + '/attachment'}>Download attachment</a>}
+        {group.hasAttachment && <a href={apiUrl('/api/sops/' + encodeURIComponent(group.id) + '/attachment')}>Download attachment</a>}
         {admin ? <details className="operation-point-acknowledgements">
           <summary>Acknowledgements ({group.reads.length})</summary>
           <ul>{data.team.filter((member) => group.memberIds.includes(member._id) || group.roles.includes(member.role)).map((member) => {

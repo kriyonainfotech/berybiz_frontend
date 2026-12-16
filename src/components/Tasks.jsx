@@ -5,6 +5,7 @@ import ExpiryCalendar from './ExpiryCalendar.jsx';
 import RoFilter, { CameraCapture, FilterForm, ReportForm, slotsLabel, slotHours } from './RoFilter.jsx';
 import PageHeader from './PageHeader.jsx';
 import './Tasks.css';
+import { apiUrl } from '../api.js';
 import { readView, saveView } from '../viewStorage.js';
 
 const states = ['Pending', 'In progress', 'Overdue', 'Done'];
@@ -377,7 +378,7 @@ export default function Tasks({ api, Dialog, admin, roActions, onOpenRoReports }
   const machineOptions = (data?.machines ?? []).map(({ id, name }) => ({ value: id, label: name }));
   const assignmentMachineOptions = (!task || editor?.machineId === allMachines) && machineOptions.length
     ? [{ value: allMachines, label: 'All machines' }, ...machineOptions] : machineOptions;
-  const photoUrl = task?.photoUrl ?? (task?.hasPhoto ? '/api/tasks/' + encodeURIComponent(task.id) + '/photo' : null);
+  const photoUrl = task?.photoUrl ?? (task?.hasPhoto ? apiUrl('/api/tasks/' + encodeURIComponent(task.id) + '/photo') : null);
 
   return <div className="outlet-module tasks-page">
     <PageHeader title={admin ? 'Task Management' : 'My Tasks'}>

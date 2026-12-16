@@ -4,6 +4,7 @@ import PageHeader from './PageHeader.jsx';
 import Dropdown from './Dropdown.jsx';
 import ExpiryCalendar from './ExpiryCalendar.jsx';
 import { readView, saveView } from '../viewStorage.js';
+import { apiUrl } from '../api.js';
 import { formatMaterialDate } from './materialDate.js';
 
 export const slotsLabel = { reported: 'Reported', upcoming: 'Upcoming', open: 'Open', missed: 'Missed' };
@@ -184,7 +185,7 @@ function ReportDetails({ report }) {
         .map(([label, value]) => <div className="production-context" key={label}><span>{label}</span><strong>{value}</strong></div>)}
     </div>
     {report.remarks && <p>{report.remarks}</p>}
-    <img className="ro-report-photo" src={'/api/ro-filter/reports/' + encodeURIComponent(report._id) + '/photo'} alt="RO readings captured for this report" />
+    <img className="ro-report-photo" src={apiUrl('/api/ro-filter/reports/' + encodeURIComponent(report._id) + '/photo')} alt="RO readings captured for this report" />
   </div>;
 }
 

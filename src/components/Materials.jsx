@@ -7,6 +7,7 @@ import RawStockReport from './RawStockReport.jsx';
 import SupplierLedger from './SupplierLedger.jsx';
 import ExpiryCalendar from './ExpiryCalendar.jsx';
 import BillPhoto from './BillPhoto.jsx';
+import { apiUrl } from '../api.js';
 import { formatMaterialDate } from './materialDate.js';
 import { readView, saveView } from '../viewStorage.js';
 
@@ -385,7 +386,7 @@ function MovementForm({ api, admin, data, purchase, entry, saving, onClose, onSa
       </fieldset>
       {purchase && <BillPhoto file={file} onChange={setFile} disabled={pending} />}
       {entry?.hasPhoto && !file && <div className="actions">
-        <a href={'/api/materials/purchases/' + entry.id + '/photo'} target="_blank" rel="noreferrer">View existing bill</a>
+        <a href={apiUrl('/api/materials/purchases/' + entry.id + '/photo')} target="_blank" rel="noreferrer">View existing bill</a>
         <label className="check"><input type="checkbox" checked={keepPhoto} onChange={(event) => setKeepPhoto(event.target.checked)} /> Keep existing bill</label>
       </div>}
       {photoError && <p className="error" role="alert">{photoError}</p>}
@@ -507,7 +508,7 @@ function PurchaseDetails({ entry, products }) {
     </div>
     <div className="heading">
       <strong>Total {money.format(purchaseTotal(entry))}</strong>
-      {entry.hasPhoto && <a href={'/api/materials/purchases/' + entry.id + '/photo'} target="_blank" rel="noreferrer">View bill photo</a>}
+      {entry.hasPhoto && <a href={apiUrl('/api/materials/purchases/' + entry.id + '/photo')} target="_blank" rel="noreferrer">View bill photo</a>}
     </div>
   </div>;
 }

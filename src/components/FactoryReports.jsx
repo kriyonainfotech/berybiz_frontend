@@ -4,6 +4,7 @@ import ExpiryCalendar from './ExpiryCalendar.jsx';
 import PageHeader from './PageHeader.jsx';
 import { reportWorkbook } from './reportWorkbook.js';
 import { tableReportPdf } from './attendancePdf.js';
+import { apiUrl } from '../api.js';
 import './FactoryOperations.css';
 
 const dateFormat = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Kolkata' });
@@ -104,12 +105,12 @@ const definitions = {
     const { readings, alerts, checks, assignedChecks } = await api('reports/quality' + query(range));
     const rows = [
       ...readings.map((row) => [row.date, row.slot, 'Reported', row.operator, row.pressure, row.tds, row.ph, row.mineralDosing,
-        row.remarks, '/api/ro-filter/reports/' + encodeURIComponent(row._id) + '/photo']),
+        row.remarks, apiUrl('/api/ro-filter/reports/' + encodeURIComponent(row._id) + '/photo')]),
       ...alerts.map((row) => [row.date, row.slot, 'Rejected', row.operator, '', row.tds, row.ph]),
       ...checks.map((row) => [row.checkedOn, 'Cartridge check', 'Completed', row.checkedBy, '', '', '', '', row.remarks]),
       ...assignedChecks.map((row) => [day(row.completedAt), 'Cartridge check', 'Completed', row.completedBy,
         row.readings?.pressure, row.readings?.tds, row.readings?.ph, row.readings?.mineralDosing, row.remarks,
-        row.hasPhoto ? '/api/tasks/' + encodeURIComponent(row._id) + '/photo' : '']),
+        row.hasPhoto ? apiUrl('/api/tasks/' + encodeURIComponent(row._id) + '/photo') : '']),
     ];
     const reported = new Set(readings.map((row) => row.date + ':' + row.slot));
     const now = new Date();

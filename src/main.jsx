@@ -27,12 +27,14 @@ import Dashboard from './components/Dashboard.jsx';
 import MemberDashboard from './components/MemberDashboard.jsx';
 import AccessControl from './components/AccessControl.jsx';
 import { readView, saveView } from './viewStorage.js';
+import { apiUrl } from './api.js';
 import './style.css';
 import './components/TeamManagement.css';
 
 async function api(path, method = 'GET', body) {
-  const response = await fetch('/api/' + path, {
+  const response = await fetch(apiUrl('/api/' + path), {
     method,
+    credentials: 'include',
     headers: body ? { 'Content-Type': 'application/json' } : undefined,
     body: body ? JSON.stringify(body) : undefined,
   });
