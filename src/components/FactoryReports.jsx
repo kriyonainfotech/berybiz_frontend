@@ -126,7 +126,7 @@ const definitions = {
   }],
   outlet: ['Outlet Report', async (api, range, outletOnly) => {
     const inside = selectedDates(range);
-    const { transfers, stock, bills, outlets = [] } = await api(outletOnly ? 'outlets/panel' : 'outlets');
+    const { transfers, stock, bills, returns = [], outlets = [] } = await api(outletOnly ? 'outlets/panel' : 'outlets');
     const names = new Map(outlets.map((outlet) => [outlet.id, outlet.name]));
     return table(['Date', 'Outlet', 'Activity', 'Product', 'Reference', 'Bottles', 'Shortage', 'Sales (INR)', 'Collections (INR)', 'Notes'], [
       ...transfers.flatMap((transfer) => [
@@ -138,6 +138,8 @@ const definitions = {
       ]),
       ...bills.filter((bill) => inside(bill.date)).flatMap((bill) => bill.lines.map((line) =>
         [day(bill.date), bill.outletName, 'Sale', line.name, bill.number, line.bottles, '', line.total / 100])),
+      ...returns.filter((ret) => inside(ret.date)).flatMap((ret) => ret.lines.map((line) =>
+        [day(ret.date), ret.outletName, 'Return', line.name, ret.number, line.bottles, '', -line.total / 100, '', [line.destination, ret.reason].filter(Boolean).join(' · ')])),
       ...bills.flatMap((bill) => (bill.collections ?? []).filter((entry) => inside(entry.date)).map((entry) =>
         [day(entry.date), bill.outletName, 'Collection', '', bill.number, '', '', '', entry.amount / 100, entry.mode])),
       ...stock.flatMap((record) => record.items.map((item) => ['', names.get(record.outletId) ?? (outletOnly ? 'Your outlet' : ''),

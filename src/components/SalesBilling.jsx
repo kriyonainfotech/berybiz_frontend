@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import PageHeader from './PageHeader.jsx';
 import Dropdown from './Dropdown.jsx';
 import MaterialActions, { IconActionButton } from './MaterialActions.jsx';
+import MobileNumberField from './MobileNumberField.jsx';
 import { tableReportPdf } from './attendancePdf.js';
 import './SalesBilling.css';
 
@@ -10,8 +11,9 @@ const money = (paise) => new Intl.NumberFormat('en-IN', { style: 'currency', cur
 const billDate = (value) => new Date(value).toLocaleDateString('en-IN', { dateStyle: 'medium', timeZone: 'Asia/Kolkata' });
 const paise = (value) => Math.round(Number(value) * 100);
 const newLine = () => ({ key: crypto.randomUUID(), flavourId: '', unit: 'Bottle', quantity: '1', discount: '' });
-const newBill = () => ({ id: crypto.randomUUID(), partyId: '', category: '', fulfilment: 'Pickup', driverId: '', payment: 'Paid', accountId: '',
-  returnDays: '0', billDiscount: '', lines: [newLine()] });
+const emptyCustomer = () => ({ id: crypto.randomUUID(), name: '', number: '', address: '', gst: '' });
+const newBill = () => ({ id: crypto.randomUUID(), partyId: '', newCustomer: emptyCustomer(), category: '', fulfilment: 'Pickup', driverId: '',
+  payment: 'Paid', accountId: '', newAccount: { name: '', type: 'Cash', partner: '' }, returnDays: '0', billDiscount: '', lines: [newLine()] });
 
 function estimateBill(draft, flavours) {
   const billDiscount = paise(draft.billDiscount);
@@ -235,8 +237,15 @@ export default function SalesBilling({ api, Dialog, admin, actions, navigation }
   }
 
   function payload() {
-    return { ...draft, billDiscount: paise(draft.billDiscount), returnDays: Number(draft.returnDays),
-      lines: draft.lines.map(({ key, ...line }) => ({ ...line, quantity: Number(line.quantity), discount: paise(line.discount) })) };
+    const { newCustomer, newAccount, ...bill } = draft;
+    return {
+      ...bill,
+      ...(draft.partyId === '__new__' && { newCustomer }),
+      ...(draft.payment === 'Paid' && draft.accountId === '__new__' && { newAccount }),
+      billDiscount: paise(draft.billDiscount),
+      returnDays: Number(draft.returnDays),
+      lines: draft.lines.map(({ key, ...line }) => ({ ...line, quantity: Number(line.quantity), discount: paise(line.discount) })),
+    };
   }
 
   async function save(event) {
@@ -310,7 +319,7 @@ export default function SalesBilling({ api, Dialog, admin, actions, navigation }
             rows={matchingBills.map((bill) => [bill.id, <><strong>{bill.number}</strong><small className="flavour-row-meta">{billDate(bill.date)}</small></>,
               partyNames.get(bill.party.id) ?? bill.party.name, <ul className="sales-bill-items">{bill.lines.map((line, index) => <li key={index}>
                 <strong>{line.name}</strong> · {line.quantity} {line.unit.toLowerCase()}{line.quantity === 1 ? '' : line.unit === 'Box' ? 'es' : 's'}
-              </li>)}</ul>, bill.category, bill.account?.name ?? 'Credit',
+              </li>)}</ul>, bill.category, bill.account?.name ?? bill.payment,
               <><strong>{money(bill.netTotal ?? bill.total)}</strong>{bill.returnedTotal > 0 && <small className="flavour-row-meta">
                 {money(bill.returnedTotal)} returned</small>}</>,
               <MaterialActions label={bill.number} viewTitle="View invoice" onView={() => showInvoice(bill)}
@@ -330,15 +339,60 @@ export default function SalesBilling({ api, Dialog, admin, actions, navigation }
                 <section className="sales-bill-section" aria-labelledby="sales-customer-heading">
                 <h3 id="sales-customer-heading">Customer &amp; payment</h3>
                   <div className="sales-fields">
-                    <Dropdown label="Customer" value={draft.partyId} disabled={busy} options={data.parties.map((party) => ({ value: party.id, label: party.name }))}
-                      onChange={(id) => change({ partyId: id, category: data.parties.find((party) => party.id === id).category })} />
+                    {draft.partyId === '__new__' ? <div className="contact-name-entry">
+                      <label>Customer name
+                        <span className="dropdown-control">
+                          <input required maxLength="120" autoComplete="off" placeholder="Enter customer name"
+                            value={draft.newCustomer.name} onChange={(event) => change({
+                              newCustomer: { ...draft.newCustomer, name: event.target.value },
+                            })} />
+                          <button type="button" className="dropdown-clear" aria-label="Back to saved customers"
+                            title="Back to saved customers" onClick={() => change({ partyId: '', category: '' })}>&times;</button>
+                        </span>
+                      </label>
+                    </div> : <Dropdown label="Customer" value={draft.partyId} disabled={busy}
+                      placeholder={data.parties.length ? 'Select customer' : 'Select or add customer'}
+                      options={[...data.parties.map((party) => ({ value: party.id, label: party.name })),
+                        { value: '__new__', label: '+ New customer' }]}
+                      onChange={(id) => change(id === '__new__'
+                        ? { partyId: id, category: draft.category || data.categories[0] || '' }
+                        : { partyId: id, category: data.parties.find((party) => party.id === id)?.category ?? '' })} />}
                     <Dropdown label="Category" value={draft.category} options={choices(data.categories)} disabled={busy} onChange={(category) => change({ category })} />
+                    {draft.partyId === '__new__' && <>
+                      <MobileNumberField value={draft.newCustomer.number}
+                        onChange={(number) => change({ newCustomer: { ...draft.newCustomer, number } })} />
+                      <label>Customer address<input required maxLength="350" value={draft.newCustomer.address}
+                        onChange={(event) => change({ newCustomer: { ...draft.newCustomer, address: event.target.value } })} /></label>
+                      <label>GSTIN (optional)<input maxLength="15" value={draft.newCustomer.gst}
+                        onChange={(event) => change({ newCustomer: { ...draft.newCustomer, gst: event.target.value.toUpperCase() } })} /></label>
+                    </>}
                     <Dropdown label="Payment" value={draft.payment} options={[{ value: 'Paid', label: 'Pay now' }, { value: 'Credit', label: 'On credit' }]}
                       disabled={busy} onChange={(payment) => change({ payment })} />
-                    {draft.payment === 'Paid' && <Dropdown label="Collection account" value={draft.accountId} disabled={busy || !data.accounts.length}
-                      options={data.accounts.map((account) => ({ value: account.id, label: account.name }))}
-                    placeholder={data.accounts.length ? 'Select account' : 'No accounts available'}
-                      onChange={(accountId) => change({ accountId })} />}
+                    {draft.payment === 'Paid' && (draft.accountId === '__new__' ? <>
+                      <div className="contact-name-entry">
+                        <label>Collection account
+                          <span className="dropdown-control">
+                            <input required maxLength="100" autoComplete="off" placeholder="e.g. Cash"
+                              value={draft.newAccount.name} onChange={(event) => change({
+                                newAccount: { ...draft.newAccount, name: event.target.value },
+                              })} />
+                            <button type="button" className="dropdown-clear" aria-label="Back to saved accounts"
+                              title="Back to saved accounts" onClick={() => change({ accountId: '' })}>&times;</button>
+                          </span>
+                        </label>
+                      </div>
+                      <Dropdown label="Account type" value={draft.newAccount.type} disabled={busy}
+                        options={choices(['Cash', 'Company Bank', 'Personal Bank'])}
+                        onChange={(type) => change({ newAccount: { ...draft.newAccount, type } })} />
+                      {draft.newAccount.type === 'Personal Bank' && <label>Partner name
+                        <input required maxLength="100" value={draft.newAccount.partner ?? ''}
+                          onChange={(event) => change({ newAccount: { ...draft.newAccount, partner: event.target.value } })} />
+                      </label>}
+                    </> : <Dropdown label="Collection account" value={draft.accountId} disabled={busy}
+                      options={[...data.accounts.map((account) => ({ value: account.id, label: account.name })),
+                        { value: '__new__', label: '+ New account' }]}
+                      placeholder={data.accounts.length ? 'Select account' : 'Optional (or + New account)'}
+                      onChange={(accountId) => change({ accountId })} />)}
                     <Dropdown label="Fulfilment" value={draft.fulfilment} options={choices(['Pickup', 'Dispatch'])}
                       disabled={busy} onChange={(fulfilment) => change({ fulfilment, driverId: '' })} />
                     {draft.fulfilment === 'Dispatch' && <Dropdown label="Driver" value={draft.driverId} disabled={busy}
@@ -348,7 +402,6 @@ export default function SalesBilling({ api, Dialog, admin, actions, navigation }
                     <label>Return validity (days)<input type="number" required min="0" max="3650" value={draft.returnDays}
                       onChange={(event) => change({ returnDays: event.target.value })} /></label>
                   </div>
-                  {draft.payment === 'Paid' && !data.accounts.length && <p className="sales-account-hint">Add an account in Income, Expense &amp; Accounts to take payment now, or select On credit.</p>}
                 </section>
                 <section className="sales-bill-section sales-items-section" aria-labelledby="sales-items-heading">
                   <div className="sales-line-heading"><h3 id="sales-items-heading">Bill items</h3>
@@ -362,7 +415,9 @@ export default function SalesBilling({ api, Dialog, admin, actions, navigation }
                       return sum + Number(other.quantity) * (other.unit === 'Box' ? flavour.packSize : 1);
                     }, 0) : 0;
                     const availableBottles = flavour ? Math.max(0, flavour.bottles - reserved) : 0;
-                    const availableQuantity = line.unit === 'Box' ? Math.floor(availableBottles / (flavour?.packSize ?? 1)) : availableBottles;
+                    const boxesAvailable = flavour ? Math.floor(availableBottles / flavour.packSize) : 0;
+                    const looseAvailable = flavour ? availableBottles % flavour.packSize : 0;
+                    const availableQuantity = line.unit === 'Box' ? boxesAvailable : availableBottles;
                     const maxQuantity = flavour ? Math.min(100000, availableQuantity) : 100000;
                     return <div className="sales-line" key={line.key}>
                       <Dropdown label="Flavour" value={line.flavourId} disabled={busy || !flavourOptions.length} options={flavourOptions}
@@ -376,10 +431,16 @@ export default function SalesBilling({ api, Dialog, admin, actions, navigation }
                       <MaterialActions label="bill item" deleteTitle="Remove" disabled={busy || draft.lines.length === 1}
                         onDelete={() => change({ lines: draft.lines.filter((item) => item.key !== line.key) })} />
                       {price && <small className="muted sales-line-availability">
-                        <strong>{availableQuantity} {line.unit === 'Box' ? 'full boxes' : 'bottles'} available</strong>
-                        {line.unit === 'Box' && ' · ' + (availableBottles % flavour.packSize) + ' loose bottles'}
+                        <strong>
+                          {line.unit === 'Box'
+                            ? `${boxesAvailable} full ${boxesAvailable === 1 ? 'box' : 'boxes'}`
+                            : `${availableBottles} ${availableBottles === 1 ? 'bottle' : 'bottles'}`}
+                        </strong>
+                        {line.unit === 'Box'
+                          ? ` · ${looseAvailable} loose ${looseAvailable === 1 ? 'bottle' : 'bottles'} available`
+                          : ` (${boxesAvailable} ${boxesAvailable === 1 ? 'box' : 'boxes'}${looseAvailable ? ` · ${looseAvailable} loose` : ''}) available`}
                         {' · '}{money(line.unit === 'Box' ? price.boxPrice : price.bottlePrice)} per {line.unit.toLowerCase()}
-                        {line.unit === 'Box' && ' · ' + flavour.packSize + ' bottles per box'} · {price.taxMode}
+                        {' · '}{flavour.packSize} bottles per box · {price.taxMode}
                       </small>}
                       {flavour && Number(line.quantity) > maxQuantity && <p className="error sales-line-stock" role="alert">
                         {maxQuantity === 0 ? 'No stock available for this line.' :

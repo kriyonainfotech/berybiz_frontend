@@ -2,6 +2,7 @@ import { IconActionButton } from './MaterialActions.jsx';
 ﻿import { useEffect, useRef, useState } from 'react';
 
 const photoTypes = ['image/jpeg', 'image/png', 'image/webp'];
+const photoAccept = [...photoTypes, '.jpg', '.jpeg', '.png', '.webp'].join(',');
 const maxBytes = 2 * 1024 * 1024;
 
 export default function BillPhoto({ file, onChange, disabled }) {
@@ -79,7 +80,7 @@ export default function BillPhoto({ file, onChange, disabled }) {
       <small>Optional · JPEG, PNG or WebP · Up to 2 MB</small>
     </div>
     <div className="material-bill-tools">
-      <input ref={upload} aria-label="Upload bill photo" type="file" accept={photoTypes.join(',')} disabled={disabled} onChange={(event) => {
+      <input ref={upload} aria-label="Upload bill photo" type="file" accept={photoAccept} disabled={disabled} onChange={(event) => {
         const selected = event.target.files[0];
         if (!selected) return;
         if (selected.size > maxBytes || !photoTypes.includes(selected.type)) {

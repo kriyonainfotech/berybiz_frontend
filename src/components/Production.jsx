@@ -78,7 +78,7 @@ function BatchForm({ api, dialog, data, busy, onSave, onDismiss }) {
   const [flavourId, setFlavour] = useState('');
   const [litres, setLitres] = useState('');
   const [reason, setReason] = useState('');
-  const [note, setNote] = useState('');
+  const [note, setNote] = useState(() => action === 'edit' ? (batch?.wastageReason ?? '') : '');
   const [boxes, setBoxes] = useState(() => changesOutput
     ? String(action === 'edit' ? batch.boxes : Math.floor(batch.expectedBottles / batch.recipe.packSize)) : '');
   const [loose, setLoose] = useState(() => changesOutput
@@ -156,6 +156,11 @@ function BatchForm({ api, dialog, data, busy, onSave, onDismiss }) {
           </dl>
           {output > batch.expectedBottles && <p className="error">Actual bottles cannot exceed expected bottles.</p>}
         </div>
+        {output < batch.expectedBottles && <label>Reason for fewer bottles / wastage (optional)
+          <textarea rows={2} maxLength={240} disabled={busy} value={note}
+            placeholder="e.g. Bottle breakage, spillage, foam loss"
+            onChange={(event) => setNote(event.target.value)} />
+        </label>}
       </>}
     </div>
     <footer className="dialog-footer actions">
@@ -175,6 +180,7 @@ function BatchDetails({ batch }) {
       <span>{count(batch.litres)} L · Started {timestamp.format(new Date(batch.startedAt))} by {batch.startedBy}</span>
       <span>Expected <Output bottles={batch.expectedBottles} packSize={batch.recipe.packSize} /></span>
       {batch.status === 'completed' && <span>Actual <Output bottles={batch.actualBottles} packSize={batch.recipe.packSize} /> · {count(batch.wastage)} wastage</span>}
+      {batch.status === 'completed' && batch.wastage > 0 && batch.wastageReason && <span>Reason: {batch.wastageReason}</span>}
     </div>
     <h3>Batch timeline</h3>
     <ol className="production-timeline">

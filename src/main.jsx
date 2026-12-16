@@ -161,6 +161,11 @@ function Team() {
 
   async function save(event) {
     event.preventDefault();
+    const mobile = (editor.mobileNumber ?? '').trim();
+    if (mobile && !/^\d{10}$/.test(mobile)) {
+      setError('Enter a valid 10-digit mobile number.');
+      return;
+    }
     setBusy(true);
     setError('');
     try {
@@ -316,7 +321,9 @@ function Team() {
             <PasswordInput value={editor.password} onChange={(event) => change('password', event.target.value)}
               autoComplete="new-password" minLength={8} maxLength={256} required />
           </label>}
-          <label>Mobile number<input type="tel" autoComplete="tel" maxLength="30" value={editor.mobileNumber ?? ''} onChange={(event) => change('mobileNumber', event.target.value)} /></label>
+          <label>Mobile number<input type="tel" inputMode="numeric" autoComplete="tel" maxLength={10} pattern="\d{10}"
+            title="Enter a 10-digit mobile number." value={editor.mobileNumber ?? ''}
+            onChange={(event) => change('mobileNumber', event.target.value.replace(/\D/g, '').slice(0, 10))} /></label>
             <Dropdown label="Role" value={editor.role}
               options={Object.entries(options.roles).map(([value, role]) => ({ value, label: role.label }))}
               onChange={(role) => {
@@ -640,7 +647,15 @@ function App() {
         : link?.id === 'outlets.management' || (link && session.user.role === 'outlet')
         ? <Outlets key={session.user.role === 'outlet' ? session.user.id : link.id} api={api} Dialog={TeamDialog} canViewPassword={admin}
           outlet={session.user.role === 'outlet' ? session.user : undefined}
-          outletTab={{ 'outlet.panel': 'Transfers', 'outlet.stock': 'Stock', 'outlet.bills': 'Bills' }[link.id]}
+          outletTab={{
+            'outlet.dashboard': 'Dashboard',
+            'outlet.panel': 'Transfers',
+            'outlet.stock': 'Stock',
+            'outlet.bills': 'Bills',
+            'outlet.returns': 'Returns',
+            'outlet.collections': 'Collections',
+          }[link.id]}
+          onNavigate={navigate}
           onBillCreated={() => navigate('outlet.bills')}
           canCreate={admin || session.user.permissions?.[link.id]?.includes('create')}
           canEdit={admin || session.user.permissions?.[link.id]?.includes('edit')}

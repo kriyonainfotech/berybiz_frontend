@@ -167,6 +167,7 @@ function MovementForm({ api, admin, data, purchase, entry, saving, onClose, onSa
   const [address, setAddress] = useState(draft?.address ?? entry?.address ?? '');
   const [paymentMode, setPaymentMode] = useState(draft?.paymentMode ?? entry?.paymentMode ?? '');
   const [accountId, setAccountId] = useState(draft?.accountId ?? entry?.accountId ?? '');
+  const [newAccount, setNewAccount] = useState(draft?.newAccount ?? { name: '', type: 'Cash', partner: '' });
   const [paymentAccounts, setPaymentAccounts] = useState([]);
   const [accountError, setAccountError] = useState('');
   const [reason, setReason] = useState(entry?.reason ?? '');
@@ -180,8 +181,8 @@ function MovementForm({ api, admin, data, purchase, entry, saving, onClose, onSa
   const total = lines.reduce((sum, line) => sum + Math.round(Number(line.quantity) * Number(line.rate) * 100), 0) / 100;
 
   useEffect(() => {
-    if (draftRef) draftRef.current = { id, lines, party, driver, address, paymentMode, accountId, file };
-  }, [draftRef, id, lines, party, driver, address, paymentMode, accountId, file]);
+    if (draftRef) draftRef.current = { id, lines, party, driver, address, paymentMode, accountId, newAccount, file };
+  }, [draftRef, id, lines, party, driver, address, paymentMode, accountId, newAccount, file]);
 
   useEffect(() => {
     if (!purchase) return;
@@ -272,9 +273,16 @@ function MovementForm({ api, admin, data, purchase, entry, saving, onClose, onSa
       setSelectionError('Select a payment mode.');
       return;
     }
-    if (purchase && paymentMode !== 'Credit' && !accountId) {
-      setSelectionError('Select an account for the supplier payment.');
-      return;
+    if (purchase && paymentMode !== 'Credit') {
+      if (accountId === '__new__') {
+        if (!newAccount.name.trim() || (newAccount.type === 'Personal Bank' && !newAccount.partner?.trim())) {
+          setSelectionError('Enter an account name (and partner name for Personal Bank).');
+          return;
+        }
+      } else if (paymentAccounts.length > 0 && !accountId) {
+        setSelectionError('Select or add an account for the supplier payment.');
+        return;
+      }
     }
     if (!purchase && !reason) {
       setSelectionError('Select a stock-out reason.');
@@ -304,7 +312,11 @@ function MovementForm({ api, admin, data, purchase, entry, saving, onClose, onSa
     }
     await onSave({ id, lines: lines.map(({ key, ...line }) => line), ...(purchase
       ? { party, driver: { name: driver.name, number: driver.number, vehicle: driver.vehicle,
-        masterId: driver.masterId, memberId: drivers.find((item) => item.id === driver.selection)?.memberId }, address, paymentMode, accountId, photo, keepPhoto }
+        masterId: driver.masterId, memberId: drivers.find((item) => item.id === driver.selection)?.memberId }, address, paymentMode,
+      ...(accountId === '__new__'
+        ? { newAccount: { name: newAccount.name.trim(), type: newAccount.type, partner: (newAccount.partner ?? '').trim() } }
+        : { accountId }),
+      photo, keepPhoto }
       : { reason, note }) });
   }
 
@@ -329,9 +341,9 @@ function MovementForm({ api, admin, data, purchase, entry, saving, onClose, onSa
               <SelectField label="Driver name" value={driver.selection} onChange={chooseDriver} disabled={driversLoading || pending}
                 onClear={() => chooseDriver('')}
                 placeholder={driversLoading ? 'Loading drivers...' : 'Select a driver'}
-                choices={[...drivers.filter((item) => (entry || item.masterId) && (!hiddenContacts.includes(item.id) || item.id === driver.selection)).map((item) => ({
+                choices={[...drivers.filter((item) => !hiddenContacts.includes(item.id) || item.id === driver.selection).map((item) => ({
                   ...item, onRemove: item.masterId ? undefined : () => hideContact(item.id, item.id === driver.selection ? chooseDriver : undefined),
-                })), ...(entry ? [{ id: 'external', name: '+ New external driver' }] : [])]} />
+                })), { id: 'external', name: '+ New driver' }]} />
               {driversError && <p className="error" role="alert">{driversError}</p>}
             </>} />
           <label>Delivery address<input required maxLength="350" value={address} onChange={(event) => setAddress(event.target.value)} /></label>
@@ -339,10 +351,35 @@ function MovementForm({ api, admin, data, purchase, entry, saving, onClose, onSa
             options={data.paymentModes.map((mode) => ({ value: mode, label: mode }))}
             onChange={(mode) => { setPaymentMode(mode); setSelectionError(''); }} />
           {paymentMode && paymentMode !== 'Credit' && <>
-            <Dropdown label="Payment account" value={accountId} disabled={pending || !paymentAccounts.length}
-              placeholder={paymentAccounts.length ? 'Select account' : 'Add an account in Income, Expense & Accounts'}
-              options={paymentAccounts.map(({ id, name }) => ({ value: id, label: name }))}
-              onChange={(value) => { setAccountId(value); setSelectionError(''); }} />
+            {accountId === '__new__' ? <div className="contact-name-entry">
+              <label>Payment account
+                <span className="dropdown-control">
+                  <input required maxLength="100" autoComplete="off" placeholder={paymentMode === 'Cash' ? 'e.g. Cash' : 'e.g. Company Bank'}
+                    value={newAccount.name} onChange={(event) => {
+                      setSelectionError('');
+                      setNewAccount((current) => ({ ...current, name: event.target.value }));
+                    }} />
+                  <button type="button" className="dropdown-clear" aria-label="Back to saved accounts"
+                    title="Back to saved accounts" onClick={() => { setAccountId(''); setSelectionError(''); }}>&times;</button>
+                </span>
+              </label>
+              <Dropdown label="Account type" value={newAccount.type} disabled={pending}
+                options={['Cash', 'Company Bank', 'Personal Bank'].map((type) => ({ value: type, label: type }))}
+                onChange={(type) => setNewAccount((current) => ({ ...current, type }))} />
+              {newAccount.type === 'Personal Bank' && <label>Partner name
+                <input required maxLength="100" value={newAccount.partner ?? ''}
+                  onChange={(event) => setNewAccount((current) => ({ ...current, partner: event.target.value }))} />
+              </label>}
+            </div> : <Dropdown label="Payment account" value={accountId} disabled={pending}
+              placeholder={paymentAccounts.length ? 'Select account' : 'Select or add an account'}
+              options={[...paymentAccounts.map(({ id, name }) => ({ value: id, label: name })), { value: '__new__', label: '+ New account' }]}
+              onChange={(value) => {
+                setAccountId(value);
+                setSelectionError('');
+                if (value === '__new__' && !newAccount.name) {
+                  setNewAccount((current) => ({ ...current, type: paymentMode === 'Cash' ? 'Cash' : 'Company Bank' }));
+                }
+              }} />}
             {accountError && <p role="alert" className="error">{accountError}</p>}
           </>}
         </div>
@@ -399,6 +436,8 @@ function MovementForm({ api, admin, data, purchase, entry, saving, onClose, onSa
   </form>;
 }
 
+const ledgerKindLabel = { purchase: 'Purchase', production: 'Production batch', usage: 'Manual stock out' };
+
 function Ledger({ api, product, onEdit, onDelete }) {
   const [result, setResult] = useState(null);
   const [error, setError] = useState('');
@@ -409,21 +448,49 @@ function Ledger({ api, product, onEdit, onDelete }) {
       .catch((failure) => { if (active) setError(failure.message); });
     return () => { active = false; };
   }, [api, product.id]);
-  return <div className="dialog-body">
+  const received = result ? result.reduce((sum, row) => sum + Math.max(0, row.quantity), 0) : 0;
+  const stockOut = result ? result.reduce((sum, row) => sum + Math.max(0, -row.quantity), 0) : 0;
+  const currentBalance = result?.[0]?.balance ?? product.quantity ?? 0;
+  const showActions = Boolean(onEdit || onDelete);
+
+  return <div className="dialog-body material-ledger-body">
     {error ? <p className="error" role="alert">{error}</p> : !result ? <p role="status">Loading ledger…</p> :
-      !result.length ? <p className="muted">No stock movements yet.</p> : <div className="material-table-wrap">
-        <table className="material-table">
-          <thead><tr><th>Date</th><th>Reason</th><th>Recorded by</th><th>Change</th><th>Balance</th>
-            {(onEdit || onDelete) && <th>Actions</th>}</tr></thead>
-          <tbody>{result.map((row) => <tr key={row.id}>
-            <td>{formatMaterialDate(row.date)}<small>{timeLabel.format(new Date(row.date))}</small></td><td>{row.reason}{row.note && <small>{row.note}</small>}</td>
-            <td>{row.actor}</td><td>{row.quantity > 0 ? '+' : ''}{number.format(row.quantity)}</td><td>{number.format(row.balance)} {product.unit}</td>
-            {(onEdit || onDelete) && <td>{row.usageId && <MaterialActions label="stock-out entry"
-              onEdit={onEdit ? () => onEdit(row.usageId) : undefined}
-              onDelete={onDelete ? () => onDelete(row.usageId) : undefined} />}</td>}
-          </tr>)}</tbody>
-        </table>
-      </div>}
+      !result.length ? <p className="muted">No stock movements yet.</p> : <>
+        <div className="material-ledger-summary">
+          <div><span>Total received</span><strong className="is-in">+{number.format(received)} {product.unit}</strong></div>
+          <div><span>Total stock out</span><strong className="is-out">-{number.format(stockOut)} {product.unit}</strong></div>
+          <div><span>Current in stock</span><strong>{number.format(currentBalance)} {product.unit}</strong></div>
+        </div>
+        <div className="material-table-wrap">
+          <table className="material-table material-ledger-table">
+            <thead><tr><th>Date</th><th>Movement &amp; destination</th><th>Recorded by</th><th>Change</th><th>Balance</th>
+              {showActions && <th>Actions</th>}</tr></thead>
+            <tbody>{result.map((row) => {
+              const kind = row.kind ?? (row.usageId ? 'usage' : row.quantity > 0 ? 'purchase' : 'production');
+              const destination = row.destination || (kind === 'usage' ? `Reason: ${row.reason}` : row.reason);
+              return <tr key={row.id}>
+                <td className="material-ledger-date">
+                  <strong>{formatMaterialDate(row.date)}</strong>
+                  <small>{timeLabel.format(new Date(row.date))}</small>
+                </td>
+                <td className="material-ledger-detail">
+                  <span className="material-ledger-badge" data-kind={kind}>{ledgerKindLabel[kind] ?? row.reason}</span>
+                  <strong>{destination}</strong>
+                  {row.note && <small>Note: {row.note}</small>}
+                </td>
+                <td className="material-ledger-actor">{row.actor}</td>
+                <td><span className={row.quantity > 0 ? 'material-ledger-change is-in' : 'material-ledger-change is-out'}>
+                  {row.quantity > 0 ? '+' : ''}{number.format(row.quantity)} {product.unit}
+                </span></td>
+                <td className="material-ledger-balance"><strong>{number.format(row.balance)} {product.unit}</strong></td>
+                {showActions && <td className="material-ledger-actions">{row.usageId && <MaterialActions label="stock-out entry"
+                  onEdit={onEdit ? () => onEdit(row.usageId) : undefined}
+                  onDelete={onDelete ? () => onDelete(row.usageId) : undefined} />}</td>}
+              </tr>;
+            })}</tbody>
+          </table>
+        </div>
+      </>}
   </div>;
 }
 
@@ -833,6 +900,7 @@ export default function Materials({ api, Dialog, actions, admin }) {
             </table></div>}
         </section>}
       {dialog && <Dialog className={dialog.type === 'purchase' ? 'material-purchase-dialog' : dialog.type === 'usage' ? 'material-usage-dialog'
+        : dialog.type === 'ledger' ? 'material-ledger-dialog'
         : ['product', 'stock-purchase'].includes(dialog.type) ? 'material-product-dialog' : dialog.type === 'report' ? 'raw-stock-report' : undefined}
         title={dialog.type === 'supplier-ledger' ? 'Supplier Ledger' : dialog.type === 'report' ? 'Raw Stock Report' : dialog.type === 'receipt' ? 'Purchase details' : dialog.type === 'ledger' ? dialog.product.name + ' ledger'
         : dialog.type === 'product' ? dialog.product ? 'Edit product' : 'Add product'

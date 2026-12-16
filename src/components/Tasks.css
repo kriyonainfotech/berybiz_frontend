@@ -6,6 +6,23 @@
 .task-tag[data-tag="Overdue"], .task-tag[data-tag="High"] { background: #f9e8eb; color: #9a2938; }
 .task-tag[data-tag="Done"] { background: #e4f5ec; color: #176145; }
 .task-tag[data-tag="In progress"] { background: #eaf0ff; color: #264b92; }
+.task-ro-status { display: grid; gap: .3rem; margin-top: .35rem; }
+.task-ro-count { font-size: .78rem; font-weight: 650; color: #4333aa; }
+.task-ro-slots { display: flex; flex-wrap: wrap; gap: .3rem; }
+.task-ro-pill {
+  display: inline-block;
+  border-radius: 5px;
+  padding: .12rem .4rem;
+  font-size: .74rem;
+  font-weight: 600;
+  background: #f0eef7;
+  color: #564d6e;
+  white-space: nowrap;
+}
+.task-ro-pill[data-state="reported"] { background: #e4f5ec; color: #176145; }
+.task-ro-pill[data-state="missed"] { background: #f9e8eb; color: #9a2938; }
+.task-ro-pill[data-state="open"] { background: #eaf0ff; color: #264b92; }
+.task-ro-status.detailed { margin-top: 0; }
 .tasks-empty { padding: 0 1.2rem 1rem; }
 .task-proof { display: block; max-width: 100%; max-height: 45vh; object-fit: contain; }
 .tasks-mobile-list { display: none; }

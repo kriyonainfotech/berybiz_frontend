@@ -37,6 +37,21 @@ const taskDescription = (task) => ({
   'Daily RO reporting': 'Water quality · 3 slots per day',
   'RO cartridge check': 'Maintenance · ' + repeatLabel(task),
 }[category(task)] ?? category(task) + ' / ' + repeatLabel(task));
+const roStatusLabel = { reported: 'Reported', missed: 'Missed', open: 'Open', upcoming: 'Upcoming' };
+
+function RoSlotStatus({ task, detailed = false }) {
+  if (category(task) !== 'Daily RO reporting' || !Array.isArray(task.roSlots)) return null;
+  const reported = task.roSlots.filter((slot) => slot.status === 'reported').length;
+  return <div className={detailed ? 'task-ro-status detailed' : 'task-ro-status'}>
+    <span className="task-ro-count">{reported}/{task.roSlots.length} reported</span>
+    <div className="task-ro-slots">
+      {task.roSlots.map((slot) => <span key={slot.id} className="task-ro-pill" data-state={slot.status}
+        title={slot.operator ? `${slot.label}: Reported by ${slot.operator}` : `${slot.label}: ${roStatusLabel[slot.status]}`}>
+        {slot.label}: {roStatusLabel[slot.status]}{detailed && slot.operator ? ` (${slot.operator})` : ''}
+      </span>)}
+    </div>
+  </div>;
+}
 const updateLabel = (task) => ({
   'RO cartridge check': 'Confirm cartridge check',
   General: 'Update status',
@@ -437,6 +452,7 @@ export default function Tasks({ api, Dialog, admin, roActions, onOpenRoReports }
                 <div>
                   <h3>{title}</h3>
                   <p>{taskDescription(row)}</p>
+                  <RoSlotStatus task={row} />
                 </div>
                 {renderTaskStatus(row)}
               </div>
@@ -458,7 +474,8 @@ export default function Tasks({ api, Dialog, admin, roActions, onOpenRoReports }
             const date = reviewing ? row.completedOn : row.dueDate;
             return <tr key={row.id} role="row">
             <td role="cell" data-label="Task"><strong>{taskTitle(row)}</strong>
-              <small className="flavour-row-meta">{taskDescription(row)}</small></td>
+              <small className="flavour-row-meta">{taskDescription(row)}</small>
+              <RoSlotStatus task={row} /></td>
             <td role="cell" data-label="Assignee">{row.assignee}</td>
             <td role="cell" data-label={view === 'review' ? 'Completed' : 'Due date'}>
               <time dateTime={date}>{cardDateFormat.format(new Date(date + 'T00:00:00Z'))}</time>
@@ -491,6 +508,7 @@ export default function Tasks({ api, Dialog, admin, roActions, onOpenRoReports }
           <div><dt>Status</dt><dd>{task.displayStatus}</dd></div>
         </dl>
         <p>{categoryLabel(category(task))} / {repeatLabel(task)}</p>
+        <RoSlotStatus task={task} detailed />
         {task.description && <p>{task.description}</p>}
         {task.machinesCovered?.length > 0 && <div><strong>Machines to oil</strong>
           <ul>{task.machinesCovered.map(({ id, name }) => <li key={id}>{name}</li>)}</ul>
