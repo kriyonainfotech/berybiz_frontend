@@ -1,0 +1,313 @@
+import { useEffect, useState } from 'react';
+import { formatMaterialDate } from './materialDate.js';
+import { purchaseTotal } from './Materials.jsx';
+import PageHeader from './PageHeader.jsx';
+import './Dashboard.css';
+
+const money = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' });
+const number = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 3 });
+const reports = { stock: 'materials', purchases: 'materials/purchases', team: 'team', contacts: 'parties' };
+const liveReports = { production: 'production', ro: 'ro-filter', quality: 'ro-filter/alerts', machinery: 'machinery/alerts',
+  sales: 'sales', finance: 'finance', outlets: 'outlets', tasks: 'tasks' };
+const indiaDay = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Kolkata' });
+const dashboardDate = new Intl.DateTimeFormat('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Kolkata' });
+const chartDay = new Intl.DateTimeFormat('en-IN', { weekday: 'short', timeZone: 'UTC' });
+const chartDate = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+const chartMoney = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', notation: 'compact', maximumFractionDigits: 1 });
+
+function lastSevenDays(today, sales, outletBills, finance, production) {
+  const days = Array.from({ length: 7 }, (_, index) => {
+    const date = new Date(Date.parse(today) - (6 - index) * 86400000);
+    return { id: date.toISOString().slice(0, 10), day: chartDay.format(date), label: chartDate.format(date), sales: 0, collections: 0, expenses: 0, bottles: 0 };
+  });
+  const byDay = new Map(days.map((day) => [day.id, day]));
+  for (const bill of [...(sales ?? []), ...(outletBills ?? [])]) {
+    if (!bill.date) continue;
+    const day = byDay.get(indiaDay.format(new Date(bill.date)));
+    if (day) day.sales += bill.netTotal ?? bill.total;
+  }
+  for (const entry of finance ?? []) {
+    const day = byDay.get(entry.day);
+    if (day && entry.type === 'Collection') day.collections += entry.amount;
+    if (day && entry.type === 'Expense') day.expenses += entry.amount;
+  }
+  for (const batch of production ?? []) {
+    if (batch.status !== 'completed' || !batch.completedAt) continue;
+    const day = byDay.get(indiaDay.format(new Date(batch.completedAt)));
+    if (day) day.bottles += batch.actualBottles;
+  }
+  return days;
+}
+
+function SalesChart({ days, available, loading }) {
+  const [selectedId, setSelectedId] = useState('');
+  const selected = days.find((day) => day.id === selectedId) ?? days.at(-1);
+  const maximum = Math.max(100, ...days.flatMap((day) => [day.sales, day.collections, day.expenses]));
+  const step = 10 ** Math.floor(Math.log10(maximum / 2));
+  const limit = Math.ceil(maximum / (2 * step)) * 2 * step;
+  const hasActivity = days.some((day) => day.sales || day.collections || day.expenses);
+
+  return <section className="dashboard-widget dashboard-sales-chart" aria-label="Sales, collections and expenses over the last seven days">
+    <div className="dashboard-widget-heading">
+      <h3>Sales, collections &amp; expenses</h3>
+      <div className="dashboard-chart-legend"><span>Sales</span><span>Collections</span><span>Expenses</span></div>
+    </div>
+    {available ? <>
+      <div className="dashboard-sales-plot">
+        <div className="dashboard-chart-axis" aria-hidden="true">{[limit, limit / 2, 0].map((value) =>
+          <span key={value}>{chartMoney.format(value / 100)}</span>)}</div>
+        <div className="dashboard-chart-bars">
+          {days.map((day) => <button type="button" key={day.id} aria-pressed={selected.id === day.id}
+            aria-label={day.label + ': sales ' + money.format(day.sales / 100) + ', collections ' + money.format(day.collections / 100) +
+              ', expenses ' + money.format(day.expenses / 100)}
+            onClick={() => setSelectedId(day.id)}>
+            <div className="dashboard-bar-pair" aria-hidden="true">
+              <span style={{ height: (day.sales ? day.sales / limit * 100 : 0) + '%' }} />
+              <span style={{ height: (day.collections ? day.collections / limit * 100 : 0) + '%' }} />
+              <span style={{ height: (day.expenses ? day.expenses / limit * 100 : 0) + '%' }} />
+            </div>
+            <span className="dashboard-bar-day">{day.day}</span>
+          </button>)}
+          {!hasActivity && <span className="dashboard-chart-empty">No activity in this period</span>}
+        </div>
+      </div>
+      <dl className="dashboard-chart-detail" aria-live="polite">
+        <div><dt>Selected day</dt><dd>{selected.label}</dd></div>
+        <div><dt>Sales</dt><dd>{money.format(selected.sales / 100)}</dd></div>
+        <div><dt>Collections</dt><dd>{money.format(selected.collections / 100)}</dd></div>
+        <div><dt>Expenses</dt><dd>{money.format(selected.expenses / 100)}</dd></div>
+      </dl>
+    </> : <p className="muted">{loading ? 'Loading sales and accounts...' : 'Sales and accounts data is unavailable.'}</p>}
+  </section>;
+}
+
+function ProductionChart({ days, available, loading, onOpen }) {
+  const total = days.reduce((sum, day) => sum + day.bottles, 0);
+  const max = Math.max(1, ...days.map((day) => day.bottles));
+  const points = days.map((day, index) => [index * 50 + 8, 96 - day.bottles / max * 80]);
+  const line = points.map(([x, y]) => x + ',' + y).join(' ');
+
+  return <section className="dashboard-widget dashboard-output-chart" aria-label="Production output over the last seven days">
+    <div className="dashboard-widget-heading">
+      <h3>Production output</h3>
+      <button type="button" onClick={onOpen}>View batches</button>
+    </div>
+    {available ? <>
+      <p className="dashboard-output-total"><strong>{number.format(total)}</strong> bottles produced</p>
+      <svg className="dashboard-output-plot" viewBox="0 0 316 104" role="img"
+        aria-label={days.map((day) => day.label + ': ' + number.format(day.bottles) + ' bottles').join(', ')}>
+        <path className="dashboard-output-grid" d="M8 16h300M8 56h300M8 96h300" />
+        <polygon className="dashboard-output-fill" points={'8,96 ' + line + ' 308,96'} />
+        <polyline className="dashboard-output-line" points={line} />
+        {points.map(([x, y], index) => <circle key={days[index].id} cx={x} cy={y} r="3">
+          <title>{days[index].label}: {number.format(days[index].bottles)} bottles</title>
+        </circle>)}
+      </svg>
+      <div className="dashboard-output-days" aria-hidden="true">{days.map((day) => <span key={day.id}>{day.day}</span>)}</div>
+    </> : <p>{loading ? 'Loading production output...' : 'Production output is unavailable.'}</p>}
+  </section>;
+}
+
+function Metric({ label, value, accent, onClick }) {
+  return <button type="button" className="dashboard-kpi" data-accent={accent || undefined} onClick={onClick}>
+    <span>{label}</span><strong>{value ?? '—'}</strong><span className="dashboard-arrow" aria-hidden="true">↗</span>
+  </button>;
+}
+
+function Panel({ title, action, onOpen, children }) {
+  return <section className="dashboard-widget" aria-label={title}>
+    <div className="dashboard-widget-heading"><h3>{title}</h3><button type="button" onClick={onOpen}>{action}</button></div>
+    {children}
+  </section>;
+}
+
+function useDashboardData(api, endpoints, revision, interval) {
+  const [result, setResult] = useState(null);
+  useEffect(() => {
+    let active = true;
+    let request = 0;
+    const entries = Object.entries(endpoints);
+    async function refresh() {
+      const current = ++request;
+      const responses = await Promise.allSettled(entries.map(([, path]) => api(path)));
+      if (active && current === request) {
+        setResult(Object.fromEntries(entries.map(([key], index) => [key, responses[index]])));
+      }
+    }
+    refresh();
+    const timer = interval && setInterval(refresh, interval);
+    return () => { active = false; if (timer) clearInterval(timer); };
+  }, [api, endpoints, revision, interval]);
+  return result;
+}
+
+export default function Dashboard({ api, onNavigate }) {
+  const [revision, setRevision] = useState(0);
+  const results = useDashboardData(api, reports, revision);
+  const live = useDashboardData(api, liveReports, revision, 30000);
+  const stock = results?.stock.value;
+  const products = stock?.products;
+  const tracked = products?.filter((product) => product.hasStockHistory ?? product.quantity > 0) ?? [];
+  const low = tracked.filter((product) => product.lowStock);
+  const expiring = products?.flatMap((product) => product.expiryLots.map((lot) => ({ product, lot })))
+    .sort((a, b) => a.lot.expiry.localeCompare(b.lot.expiry)) ?? [];
+  const purchases = results?.purchases.value?.entries?.slice(0, 5);
+  const team = results?.team.value;
+  const contacts = results?.contacts.value;
+  const production = live?.production.value;
+  const ro = live?.ro.value;
+  const qualityAlerts = live?.quality.value?.count ?? ro?.alerts?.length ?? 0;
+  const machinery = live?.machinery.value;
+  const now = new Date();
+  const today = indiaDay.format(now);
+  const sales = live?.sales.value;
+  const outletBills = live?.outlets.value?.bills;
+  const finance = live?.finance.value?.entries;
+  const tasks = live?.tasks.value?.tasks;
+  const days = lastSevenDays(today, sales?.bills, outletBills, finance, production?.batches);
+  const todayActivity = days.at(-1);
+  const pendingTasks = tasks?.filter((task) => task.version && task.status !== 'Done' && task.dueDate <= today).length;
+  const runningMachines = production?.batches.filter((batch) => batch.status === 'running').length;
+  const submittedReadings = ro?.slots.filter((slot) => slot.status === 'reported').length;
+  const failed = Object.values({ ...results, ...live }).some((result) => result.status === 'rejected');
+  const openStock = () => onNavigate('materials.stock', 'stock');
+  const openPurchases = () => onNavigate('materials.stock', 'purchases');
+  const openProduction = () => onNavigate('production.batches', 'batches');
+  const openRo = () => onNavigate('quality.ro', 'reports');
+
+  const records = [
+    ['Products', products?.filter((product) => !product.archived).length, () => onNavigate('materials.stock', 'products')],
+    ['Products with stock history', stock && tracked.length, openStock],
+    ['Team members', team?.length, () => onNavigate('team', 'directory')],
+    ['Parties & drivers', contacts && contacts.parties.length + contacts.drivers.length, () => onNavigate('parties.master')],
+    ['Flavour recipes', production?.flavours.length, () => onNavigate('production.flavours')],
+  ];
+  const machineryAlerts = [
+    machinery?.missed ? machinery.missed + (machinery.missed === 1 ? ' missed oiling task' : ' missed oiling tasks') : '',
+    machinery?.expiries ? machinery.expiries + (machinery.expiries === 1 ? ' warranty or guarantee alert' : ' warranty or guarantee alerts') : '',
+  ].filter(Boolean);
+
+  return <div className="factory-dashboard">
+    <PageHeader title="Dashboard" description={<time dateTime={today}>{dashboardDate.format(now)}</time>}>
+      <button className="primary" type="button" onClick={() => setRevision((value) => value + 1)}>Refresh dashboard</button>
+    </PageHeader>
+    {Boolean(qualityAlerts || machineryAlerts.length) && <div className="dashboard-alerts" aria-label="Alerts">
+      {qualityAlerts > 0 && <button type="button" onClick={openRo}>
+        {qualityAlerts} rejected RO {qualityAlerts === 1 ? 'reading' : 'readings'} today <span aria-hidden="true">↗</span>
+      </button>}
+      {machineryAlerts.length > 0 && <button type="button" onClick={() => onNavigate('machinery.management', 'Reminders')}>
+        {machineryAlerts.join(' · ')} <span aria-hidden="true">↗</span>
+      </button>}
+    </div>}
+    {(!results || !live) && <p className="sr-only" role="status">Loading dashboard...</p>}
+    {failed && <div className="heading card dashboard-feedback" role="alert">
+      <span>Some dashboard data could not be loaded.</span>
+      <button type="button" onClick={() => setRevision((value) => value + 1)}>Retry</button>
+    </div>}
+    <section className="dashboard-section" aria-label="Today's activity">
+      <div className="dashboard-section-heading"><h2>Today’s activity</h2></div>
+      <div className="dashboard-kpis">
+        <Metric label="Sales" accent value={sales && outletBills && money.format(todayActivity.sales / 100)}
+          onClick={() => onNavigate('sales.billing')} />
+        <Metric label="Collections" value={finance && money.format(todayActivity.collections / 100)} onClick={() => onNavigate('finance.accounts')} />
+        <Metric label="Expenses" value={finance && money.format(todayActivity.expenses / 100)} onClick={() => onNavigate('finance.accounts')} />
+        <Metric label="Bottles produced" value={production && number.format(todayActivity.bottles)} onClick={openProduction} />
+      </div>
+    </section>
+    <section className="dashboard-section" aria-label="Last seven days">
+      <div className="dashboard-section-heading"><h2>Last 7 days</h2><span className="muted">{days[0].label} – {todayActivity.label}</span></div>
+      <div className="dashboard-trends">
+        <SalesChart days={days} available={Boolean(sales && outletBills && finance)} loading={!live} />
+        <ProductionChart days={days} available={Boolean(production)} loading={!live} onOpen={openProduction} />
+      </div>
+    </section>
+    <section className="dashboard-section" aria-label="Factory operations">
+      <div className="dashboard-section-heading">
+        <h2>Factory operations</h2>
+        <button type="button" className="dashboard-task-link" data-warning={pendingTasks > 0 || undefined}
+          onClick={() => onNavigate('tasks.management')}>{pendingTasks ?? '—'} {pendingTasks === 1 ? 'task' : 'tasks'} due <span aria-hidden="true">↗</span></button>
+      </div>
+      <div className="dashboard-widgets">
+        <Panel title="Production" action="View batches" onOpen={openProduction}>
+          {production ? <>
+            <div className="dashboard-widget-stat"><strong>{runningMachines}</strong> of {production.machines.length} machines running</div>
+            <ul className="dashboard-list dashboard-live-list">
+              {production.machines.map((machine) => {
+                const batch = production.batches.find((item) => item.machine === machine && ['running', 'paused'].includes(item.status));
+                return <li key={machine}><div><strong>{machine} machine</strong>
+                  {batch && <small>{batch.flavourName} · {number.format(batch.litres)} L · {batch.startedBy}</small>}</div>
+                  <span className={'pill production-status ' + (batch?.status ?? 'idle')}>
+                    {batch ? batch.status === 'running' ? 'Running' : 'Paused' : 'Available'}</span></li>;
+              })}
+            </ul>
+            <p className="dashboard-footnote"><strong>{number.format(production.finished.reduce((sum, row) => sum + row.bottles, 0))}</strong> bottles in finished stock</p>
+          </> : <p className="muted">{live ? 'Production summary is unavailable.' : 'Loading production...'}</p>}
+        </Panel>
+        <Panel title="RO water checks" action="View RO reports" onOpen={openRo}>
+          {ro ? <>
+            <div className="dashboard-widget-stat">
+              <span><strong>{submittedReadings}</strong> of {ro.slots.length} readings</span>
+              <span className={'pill production-status ' + ro.plant.status}>
+                {({ idle: 'Plant available', running: 'Plant running', stopped: 'Plant stopped' })[ro.plant.status]}
+              </span>
+            </div>
+            <ul className="dashboard-ro-slots">
+              {ro.slots.map((slot) => <li key={slot.id} data-status={slot.status}><strong>{slot.label}</strong>
+                <span className={'pill production-status ' + ({ reported: 'completed', missed: 'stopped', open: 'running' }[slot.status] ?? '')}>
+                  {{ reported: 'Reported', missed: 'Missed', open: 'Open', upcoming: 'Upcoming' }[slot.status]}</span></li>)}
+            </ul>
+            <p className="dashboard-footnote">Next cartridge check {ro.filter.managedInTasks ?
+              <button type="button" className="dashboard-inline-link" onClick={() => onNavigate('tasks.management')}>See Tasks</button> :
+              <strong>{formatMaterialDate(ro.filter.dueDate)}</strong>}
+              {ro.filter.task && <span className="pill production-status paused">{ro.filter.dueDate < ro.today ? 'Overdue' : 'Due today'}</span>}</p>
+          </> : <p className="muted">{live ? 'RO summary is unavailable.' : 'Loading RO reports...'}</p>}
+        </Panel>
+      </div>
+    </section>
+    <section className="dashboard-section" aria-label="Inventory">
+      <div className="dashboard-section-heading"><h2>Inventory</h2></div>
+      <div className="dashboard-widgets">
+        <Panel title="Recent purchases" action="View purchases" onOpen={openPurchases}>
+          {purchases && !purchases.length && <p className="muted">No purchases recorded yet.</p>}
+          {Boolean(purchases?.length) && <ul className="dashboard-list dashboard-purchase-list">
+            {purchases.map((purchase) => <li key={purchase.id}>
+              <div><strong>{purchase.party.name}</strong>
+                <small>{formatMaterialDate(purchase.date)} · {purchase.lines.length} {purchase.lines.length === 1 ? 'item' : 'items'}</small>
+                {purchase.lines[0] && <span className="dashboard-purchase-item">{purchase.lines[0].name}
+                  {purchase.lines.length > 1 && ' +' + (purchase.lines.length - 1) + ' more'}</span>}
+              </div>
+              <strong className="dashboard-purchase-total">{money.format(purchaseTotal(purchase))}</strong>
+            </li>)}
+          </ul>}
+        </Panel>
+        <Panel title="Stock alerts" action="View stock" onOpen={openStock}>
+          {stock && <div className="dashboard-stock-counts">
+            <span><strong>{low.length}</strong> below minimum</span>
+            <span><strong>{expiring.length}</strong> expiry alerts</span>
+          </div>}
+          {stock && !low.length && !expiring.length && <p className="dashboard-empty-state">No active stock alerts.</p>}
+          {Boolean(low.length || expiring.length) && <ul className="dashboard-list">
+            {low.slice(0, 5).map((product) => <li key={product.id}>
+              <div><strong>{product.name}</strong><small>{number.format(product.quantity)} {product.unit} in stock · Minimum {number.format(product.minimum)}</small></div>
+              <span className="pill material-low-summary">Low stock</span>
+            </li>)}
+            {expiring.slice(0, 5).map(({ product, lot }, index) => <li key={product.id + '-' + lot.id + '-' + index}>
+              <div><strong>{product.name}</strong><small>{number.format(lot.remaining)} {product.unit} · {formatMaterialDate(lot.expiry)}</small></div>
+              <span className={'pill ' + (lot.expired || lot.expiresToday ? 'material-low-summary' : 'material-expiry-summary')}>
+                {lot.expired ? 'Expired' : lot.expiresToday ? 'Expires today' : 'Expiring soon'}
+              </span>
+            </li>)}
+          </ul>}
+        </Panel>
+      </div>
+    </section>
+    <section className="dashboard-section" aria-label="Factory records">
+      <div className="dashboard-section-heading"><h2>Factory records</h2></div>
+      <div className="dashboard-records">
+        {records.map(([label, value, open]) => <button type="button" key={label} onClick={open}>
+          <strong>{value ?? '—'}</strong><span>{label}</span>
+        </button>)}
+      </div>
+    </section>
+  </div>;
+}

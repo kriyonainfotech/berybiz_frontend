@@ -1,0 +1,71 @@
+.sales-bill-dialog.team-dialog, .sales-invoice-dialog.team-dialog { width: min(990px, calc(100% - 1rem)); }
+.sales-bill-dialog.team-dialog { width: min(1160px, calc(100% - 1rem)); }
+.sales-bill-body.dialog-body { padding: 1rem; background: #f7f7fc; }
+.sales-bill-workspace { display: grid; grid-template-columns: minmax(0, 1fr) minmax(14rem, 17rem); gap: .85rem; align-items: start; }
+.sales-bill-main, .sales-bill-section { display: grid; min-width: 0; gap: .75rem; }
+.sales-bill-section { padding: .85rem; border: 1px solid #e4e1f0; border-radius: 12px; background: #fff; }
+.sales-bill-section h3 { color: #251b4b; }
+.sales-bill-summary { border-top: 3px solid #6451d3; }
+.sales-bill-summary p, .sales-account-hint { margin: 0; font-size: .85rem; }
+.sales-account-hint { color: #625378; }
+.sales-line-heading button { color: #4736bc; }
+.sales-fields, .sales-line { display: grid; gap: .75rem; align-items: end; }
+.sales-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.sales-line {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, .7fr) minmax(0, 1.1fr) auto;
+  background: #f8f7fc; border: 1px solid #e9e5f5; padding: .75rem; border-radius: 10px;
+}
+.sales-line small, .sales-line-stock { grid-column: 1 / -1; }
+.sales-line-stock { margin: 0; }
+.sales-line .material-icon-actions { align-self: end; margin-bottom: .3rem; }
+.sales-fields :is(input, label), .sales-line :is(input, label) { min-width: 0; }
+.sales-line-heading, .sales-invoice-meta, .sales-invoice-brand { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+.sales-line-heading, .sales-invoice-meta { justify-content: space-between; }
+.sales-empty { margin: 0; padding: 1rem; }
+.sales-bill-items { display: grid; gap: .25rem; margin: 0; padding: 0; list-style: none; }
+.return-selectors, .return-lines { display: grid; gap: .75rem; }
+.return-selectors { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.return-line { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, .65fr) minmax(0, 1fr); gap: .75rem;
+  align-items: end; padding: .75rem; background: #f8f7fc; border: 1px solid #e9e5f5; border-radius: 10px; }
+.return-line :is(label, input) { min-width: 0; }
+@media (max-width: 580px) {
+  .return-selectors, .return-line { grid-template-columns: minmax(0, 1fr); }
+}
+.sales-invoice { display: grid; gap: 1rem; }
+.sales-invoice > header { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .75rem; padding-bottom: .75rem; border-bottom: 1px solid #e8e3f5; }
+.sales-invoice h2 { font-size: 1.1rem; margin: 0 0 .2rem; }
+.sales-invoice-brand { font-size: 1.15rem; }
+.sales-invoice-brand img { width: 52px; height: 42px; object-fit: contain; }
+.sales-invoice-meta { align-items: start; overflow-wrap: anywhere; }
+.sales-totals { display: grid; gap: .35rem; margin: 0; padding: .75rem; background: #f8f7fc; border-radius: 9px; }
+.sales-totals > div { display: flex; justify-content: space-between; gap: .5rem; }
+.sales-totals dd { margin: 0; }
+.sales-totals > div:last-child { border-top: 1px solid #e0daee; padding-top: .35rem; font-weight: 700; }
+.sales-share { display: inline-flex; align-items: center; min-height: 42px; padding: .45rem .75rem; border-radius: 8px; background: #e7f5ec; color: #145533; text-decoration: none; }
+@media (max-width: 690px) {
+  .sales-fields, .sales-line { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sales-line .dropdown:first-child { grid-column: 1 / -1; }
+}
+@media (max-width: 920px) {
+  .sales-bill-workspace { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 420px) {
+  .sales-fields { grid-template-columns: minmax(0, 1fr); }
+  .sales-bill-body.dialog-body, .sales-bill-section { padding: .65rem; }
+}
+@media print {
+  body:has(.sales-invoice-dialog[open]) { background: #fff; }
+  body:has(.sales-invoice-dialog[open]) * { visibility: hidden; }
+  body:has(.sales-invoice-dialog[open]) .sales-invoice,
+  body:has(.sales-invoice-dialog[open]) .sales-invoice * { visibility: visible; }
+  .sales-invoice-dialog.team-dialog[open] { position: absolute; inset: 0; margin: 0; width: 100%; max-width: none; max-height: none; border: 0; box-shadow: none; overflow: visible; }
+  .sales-invoice-dialog::backdrop, .sales-invoice-dialog > :is(header, footer) { display: none; }
+  .sales-invoice-dialog .dialog-body { padding: 0; overflow: visible; }
+  .sales-invoice-dialog .material-table-wrap { overflow: visible; }
+  .sales-invoice-dialog .material-table { display: table; font-size: 10pt; width: 100%; }
+  .sales-invoice-dialog .material-table thead { display: table-header-group; position: static; width: auto; height: auto; clip-path: none; }
+  .sales-invoice-dialog .material-table tbody { display: table-row-group; }
+  .sales-invoice-dialog .material-table tbody tr { display: table-row; break-inside: avoid; }
+  .sales-invoice-dialog .material-table tbody td { display: table-cell; padding: .25rem; }
+  .sales-invoice-dialog .material-table td[data-label]::before { display: none; }
+}

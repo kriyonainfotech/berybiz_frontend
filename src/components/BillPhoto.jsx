@@ -1,0 +1,113 @@
+import { IconActionButton } from './MaterialActions.jsx';
+﻿import { useEffect, useRef, useState } from 'react';
+
+const photoTypes = ['image/jpeg', 'image/png', 'image/webp'];
+const maxBytes = 2 * 1024 * 1024;
+
+export default function BillPhoto({ file, onChange, disabled }) {
+  const video = useRef(null);
+  const upload = useRef(null);
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const [ready, setReady] = useState(false);
+  const [error, setError] = useState('');
+  const [preview, setPreview] = useState('');
+
+  useEffect(() => {
+    if (!file) {
+      setPreview('');
+      return;
+    }
+    const url = URL.createObjectURL(file);
+    setPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
+
+  useEffect(() => {
+    if (!cameraOpen || disabled) return;
+    let active = true;
+    let stream;
+    async function start() {
+      try {
+        if (!navigator.mediaDevices?.getUserMedia) throw new Error('Unavailable');
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+        if (active) video.current.srcObject = stream;
+        else stream.getTracks().forEach((track) => track.stop());
+      } catch {
+        if (active) {
+          setError('Camera could not open. Check browser camera permissions or upload a photo.');
+          setCameraOpen(false);
+        }
+      }
+    }
+    start();
+    return () => {
+      active = false;
+      stream?.getTracks().forEach((track) => track.stop());
+    };
+  }, [cameraOpen, disabled]);
+
+  function openCamera() {
+    setError('');
+    setReady(false);
+    setCameraOpen(true);
+  }
+
+  function capture() {
+    const frame = video.current;
+    if (!frame.videoWidth || !frame.videoHeight) return;
+    const ratio = Math.min(1, 1280 / Math.max(frame.videoWidth, frame.videoHeight));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(frame.videoWidth * ratio));
+    canvas.height = Math.max(1, Math.round(frame.videoHeight * ratio));
+    canvas.getContext('2d').drawImage(frame, 0, 0, canvas.width, canvas.height);
+    const encoded = canvas.toDataURL('image/jpeg', 0.85);
+    const payload = encoded.split(',')[1];
+    if (!payload || payload.length > Math.floor(maxBytes / 3) * 4) {
+      setError('Photo could not be captured. Try again.');
+      return;
+    }
+    const bytes = Uint8Array.from(atob(payload), (character) => character.charCodeAt(0));
+    onChange(new File([bytes], 'bill-camera.jpg', { type: 'image/jpeg' }));
+    upload.current.value = '';
+    setCameraOpen(false);
+    setError('');
+  }
+
+  return <section className="material-bill" aria-label="Bill photo">
+    <div className="material-bill-heading">
+      <strong>Bill photo</strong>
+      <small>Optional · JPEG, PNG or WebP · Up to 2 MB</small>
+    </div>
+    <div className="material-bill-tools">
+      <input ref={upload} aria-label="Upload bill photo" type="file" accept={photoTypes.join(',')} disabled={disabled} onChange={(event) => {
+        const selected = event.target.files[0];
+        if (!selected) return;
+        if (selected.size > maxBytes || !photoTypes.includes(selected.type)) {
+          event.target.value = '';
+          setError('Choose a JPEG, PNG or WebP photo up to 2 MB.');
+          return;
+        }
+        setError('');
+        setCameraOpen(false);
+        onChange(selected);
+      }} />
+      {!cameraOpen && <button type="button" disabled={disabled} onClick={openCamera}>{file ? 'Retake photo' : 'Take photo'}</button>}
+    </div>
+    {cameraOpen && <div className="material-camera">
+      <video ref={video} autoPlay playsInline muted onPlaying={() => setReady(true)} aria-label="Live bill camera preview" />
+      <div className="actions">
+        <button type="button" disabled={disabled} onClick={() => setCameraOpen(false)}>Close camera</button>
+        <button type="button" className="primary" disabled={disabled || !ready} onClick={capture}>Capture photo</button>
+      </div>
+    </div>}
+    {!cameraOpen && preview && <div className="material-camera">
+      <img src={preview} alt="Bill photo preview" />
+      <IconActionButton action="delete" label="Remove photo" disabled={disabled} onClick={() => {
+        upload.current.value = '';
+        setError('');
+        onChange(null);
+      }} />
+    </div>}
+    {error && <p className="error" role="alert">{error}</p>}
+  </section>;
+}

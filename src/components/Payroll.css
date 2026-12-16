@@ -1,0 +1,93 @@
+.payroll-panel { container: payroll / inline-size; min-width: 0; border: 1px solid #e0e4ef; border-radius: 14px; background: white; overflow: hidden; }
+.payroll-header {
+  display: grid;
+  grid-template-columns: auto auto;
+  justify-content: start;
+  align-items: end;
+  gap: .65rem;
+  padding: 1rem;
+  border-bottom: 1px solid #e9e4f2;
+}
+.payroll-header .expiry-calendar { gap: .25rem; }
+.payroll-header .expiry-calendar .expiry-calendar-trigger, .payroll-header > button { min-height: 42px; }
+.payroll-panel > p { padding-inline: 1rem; }
+.payroll-dialog .outlet-fields p { margin: 0; }
+.payroll-breakdown, .payroll-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .55rem .85rem; }
+.payroll-breakdown { margin: 0; padding: .85rem; border-radius: 10px; background: #f4f1fb; }
+.payroll-breakdown > div { display: flex; gap: .4rem; justify-content: space-between; }
+.payroll-breakdown dt { color: #4d5870; }
+.payroll-breakdown dd { margin: 0; text-align: right; font-weight: 650; }
+@media (max-width: 540px) {
+  .payroll-breakdown { grid-template-columns: minmax(0, 1fr); }
+}
+
+@container payroll (width < 52rem) {
+  .payroll-panel > .material-table-wrap { overflow: visible; }
+  .payroll-table { display: block; }
+  .payroll-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+    white-space: nowrap;
+  }
+  .payroll-table tbody {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+    gap: .75rem;
+    padding: .75rem;
+    background: #f6f5fb;
+  }
+  .payroll-table tbody:empty { display: none; }
+  .payroll-table tbody tr {
+    --payroll-action-size: 38px;
+    --payroll-action-gap: .25rem;
+    --payroll-actions-width: calc(4 * var(--payroll-action-size) + 3 * var(--payroll-action-gap));
+    display: flex;
+    flex-wrap: wrap;
+    align-content: start;
+    gap: .75rem;
+    min-width: 0;
+    padding: .85rem;
+    border: 1px solid #e0d9ef;
+    border-radius: 12px;
+    background: #fff;
+  }
+  .payroll-table tbody td { display: block; flex: 0 0 calc((100% - .75rem) / 2); min-width: 0; padding: 0; border: 0; }
+  .payroll-table td[data-label="Member"] { flex: 1 1 calc(100% - var(--payroll-actions-width) - .75rem); align-self: center; order: -2; font-size: 1rem; font-weight: 700; }
+  .payroll-table td[data-label="Actions"] { flex: 0 0 var(--payroll-actions-width); align-self: center; order: -1; }
+  .payroll-table td[data-label="Member"] small { font-weight: 500; }
+  .payroll-table td:not([data-label="Member"], [data-label="Actions"])::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: .2rem;
+    color: #596680;
+    font-size: .8rem;
+    font-weight: 600;
+  }
+  .payroll-table td[data-label="Advances"] > button {
+    min-height: 30px;
+    max-width: 100%;
+    padding: .2rem .45rem;
+    font-size: .85rem;
+    line-height: 1.25;
+  }
+  .payroll-table td[data-label="Net salary"] { flex-basis: 100%; padding: .6rem .7rem; border-radius: 8px; background: #f4f1fb; font-weight: 700; }
+  .payroll-table td[data-label="Net salary"] small { font-weight: 400; }
+  .payroll-table .payroll-actions { flex-wrap: nowrap; justify-content: flex-end; gap: var(--payroll-action-gap); }
+  .payroll-table .payroll-actions button { min-height: var(--payroll-action-size); min-width: var(--payroll-action-size); }
+}
+
+@container payroll (width < 440px) {
+  .payroll-header { grid-template-columns: minmax(0, 1fr) auto; justify-content: stretch; padding: .8rem; }
+}
+
+.team-dialog.payroll-history-dialog { width: min(880px, calc(100% - 2rem)); }
+.payroll-history-dialog .dialog-body { align-content: start; }
+.payroll-history-dialog .dialog-body p { margin: 0; }
+
+.payroll-history-filters { display: flex; flex-wrap: wrap; align-items: end; gap: .65rem; }
+.payroll-history-filters > * { flex: 0 1 11rem; min-width: 0; }
+.payroll-history-filters label { display: grid; gap: .3rem; color: #4d5870; font-size: .85rem; }
+.payroll-history-filters > button { flex: 0 0 auto; }

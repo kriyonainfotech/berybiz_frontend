@@ -1,0 +1,171 @@
+.team-management {
+  display: grid;
+  min-width: 0;
+  gap: .7rem;
+}
+
+.team-directory-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem 1rem;
+}
+
+.team-add-member { min-height: 44px; border-radius: 10px; white-space: nowrap; }
+.team-add-member span { margin-right: .15rem; }
+
+@media (max-width: 480px) {
+  .team-management > .team-banner {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: .45rem .65rem;
+  }
+  .team-management > .team-banner > div { display: contents; }
+  .team-management > .team-banner .team-intro {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    margin: 0;
+    font-size: .8rem;
+  }
+  .team-management > .team-banner .team-add-member {
+    grid-area: 1 / 2;
+    padding-inline: .65rem;
+    font-size: .85rem;
+  }
+  .team-management .attendance-heading {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: .7rem;
+    padding: .75rem;
+  }
+  .team-management .attendance-heading-actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: .5rem;
+  }
+  .team-management .attendance-secondary-actions {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: .25rem;
+  }
+  .team-management .attendance-secondary-actions button {
+    min-height: 44px;
+    padding-inline: .25rem;
+    font-size: .78rem;
+    line-height: 1.25;
+  }
+  .team-management .attendance-heading-actions > .primary { min-height: 44px; }
+}
+
+.team-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(.35rem, 1.6vw, .85rem);
+  margin: 0;
+}
+
+.team-metrics > div {
+  display: flex;
+  flex-direction: column-reverse;
+  justify-content: flex-end;
+  gap: .15rem;
+  padding: .55rem clamp(.4rem, 1.6vw, .9rem);
+  border: 1px solid #e6def3;
+  border-radius: 12px;
+  background: #ffffffd9;
+}
+
+.team-metrics dt { color: #564a68; font-size: .75rem; overflow-wrap: anywhere; }
+.team-metrics dd { margin: 0; color: #36248e; font-size: 1.2rem; font-weight: 750; font-variant-numeric: tabular-nums; }
+
+.team-directory { display: grid; gap: .8rem; container-type: inline-size; }
+.team-directory-heading h2 { font-size: 1.2rem; letter-spacing: -.025em; }
+.team-search { position: relative; flex: 0 1 17rem; }
+.team-search input[type=search] { min-height: 44px; padding-inline-start: 2.35rem; border-radius: 10px; }
+.team-search::before, .team-search::after { content: ''; position: absolute; pointer-events: none; }
+.team-search::before { top: 14px; left: 14px; width: 9px; height: 9px; border: 2px solid #665788; border-radius: 50%; }
+.team-search::after { top: 25px; left: 24px; width: 6px; height: 2px; transform: rotate(45deg); background: #665788; border-radius: 2px; }
+
+.team-member-card .identity { gap: .7rem; align-items: flex-start; }
+.team-member-card .avatar { width: 42px; height: 42px; border-radius: 12px; }
+.team-member-card .identity strong { color: #251940; }
+.team-member-card small { font-size: .76rem; }
+.team-member-card .team-panel-switch { min-height: 44px; padding-inline: .2rem; }
+.team-member-card .team-panel-switch[aria-checked=true] { color: #126544; }
+.team-member-salary { font-variant-numeric: tabular-nums; }
+.team-card-label { display: none; }
+
+.team-member-list {
+  border: 1px solid #e3deed;
+  border-radius: 16px;
+  background: #fff;
+  overflow: hidden;
+}
+
+.team-member-table { width: 100%; border-collapse: collapse; text-align: left; }
+.team-member-table th, .team-member-table td { padding: .75rem .85rem; }
+.team-member-table th { background: #f3effa; color: #493c62; font-size: .82rem; }
+.team-member-table td { border-top: 1px solid #eeeaf4; font-size: .875rem; overflow-wrap: anywhere; }
+.team-member-table tbody tr:hover { background: #fcfaff; }
+.team-member-table .material-icon-actions { flex-wrap: nowrap; }
+.team-member-panel .team-member-access { display: flex; flex-direction: column-reverse; align-items: flex-start; }
+
+@container (width < 46rem) {
+  .team-member-list { border: 0; border-radius: 0; background: transparent; overflow: visible; }
+  .team-member-table { display: block; }
+  .team-member-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .team-member-table tbody { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap: .85rem; }
+  .team-member-table .team-member-card {
+    --member-actions-width: 164px;
+    container: member-card / inline-size;
+    display: flex;
+    flex-wrap: wrap;
+    row-gap: .7rem;
+    min-width: 0;
+    padding: .85rem;
+    border: 1px solid #e3deed;
+    border-radius: 16px;
+    background: #fff;
+    box-shadow: 0 2px 9px #25194009;
+  }
+  .team-member-table td { display: block; border: 0; padding: 0; }
+  .team-member-identity { flex: 1 1 calc(100% - var(--member-actions-width)); min-width: 0; align-self: center; order: -2; }
+  .team-member-actions { flex: 0 0 var(--member-actions-width); align-self: center; order: -1; }
+  .team-member-panel { flex-basis: 100%; }
+  .team-member-table :is(.team-member-role, .team-member-salary) {
+    padding: .65rem .75rem;
+    background: #f6f3fb;
+    font-weight: 650;
+  }
+  .team-member-role { flex: 0 0 55%; border-radius: 10px 0 0 10px; }
+  .team-member-salary { flex: 0 0 45%; border-radius: 0 10px 10px 0; }
+  .team-member-role small { font-weight: 400; }
+  .team-card-label { display: block; margin-bottom: .2rem; color: #564a68; font-size: .75rem; font-weight: 400; }
+  .team-member-panel .team-member-access {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: .25rem .6rem;
+    font-size: .82rem;
+  }
+  .team-member-access .team-card-label { font-weight: 700; }
+  .team-member-card .material-icon-actions {
+    justify-content: flex-end;
+    gap: 4px;
+  }
+  .team-member-identity .identity { gap: .5rem; padding-inline-end: .5rem; }
+  .team-member-identity .avatar { width: 34px; height: 34px; border-radius: 10px; }
+}
+
+@container member-card (width < 325px) {
+  .team-member-identity .avatar { display: none; }
+}
+
+.team-directory .directory-empty { background: #fff; border: 1px dashed #d9d0e9; border-radius: 16px; }
+
+@media (max-width: 480px) {
+  .team-search { flex-basis: 100%; }
+}
