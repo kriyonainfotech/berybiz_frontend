@@ -782,7 +782,8 @@ export default function Materials({ api, Dialog, actions, admin }) {
   const categories = [...new Set(products.map((product) => product.category))].sort((a, b) => a.localeCompare(b));
   const stock = allProducts.filter((product) => product.hasStockHistory ?? (product.quantity > 0));
   const available = stock.filter((product) => product.quantity > 0);
-  const low = stock.filter((product) => product.lowStock).length;
+  const low = stock.filter((product) => product.lowStock && !product.outOfStock).length;
+  const outOfStock = stock.filter((product) => product.outOfStock).length;
   const expiry = stock.reduce((count, product) => count + product.expiryLots.length, 0);
   const visible = (tab === 'stock' ? stock : products).filter((product) =>
     (tab !== 'products' || !category || product.category === category) &&
@@ -815,10 +816,11 @@ export default function Materials({ api, Dialog, actions, admin }) {
       {tab === 'stock' && <>
       <section className="stats material-stats" aria-label="Stock overview">
         <article><span>Products tracked</span><strong>{stock.length}</strong></article>
+        <article className={outOfStock ? 'material-low-summary' : ''}><span>Out of stock</span><strong>{outOfStock}</strong></article>
         <article className={low ? 'material-low-summary' : ''}><span>Below minimum stock</span><strong>{low}</strong></article>
         <article className={expiry ? 'material-expiry-summary' : ''}><span>Expired or due within {data.expiryDays} days</span><strong>{expiry} {expiry === 1 ? 'batch' : 'batches'}</strong></article>
       </section>
-      {low > 0 && !data.telegramConfigured && <p className="muted material-telegram">Telegram low-stock alerts are awaiting bot configuration.</p>}
+      {!data.telegramConfigured && stock.some((product) => product.lowStock) && <p className="muted material-telegram">Telegram low-stock alerts are awaiting bot configuration.</p>}
       </>}
       {tab === 'purchases' ? <Purchases key={revision} api={api} canEdit={canEdit} canDelete={canDelete}
         onOpen={open} onRemove={remove} /> :
@@ -860,8 +862,8 @@ export default function Materials({ api, Dialog, actions, admin }) {
                   ? <span className={product.expiryUrgent ? 'pill material-low-summary' : undefined}>{formatMaterialDate(product.earliestExpiry)}</span>
                   : '—'}</td>
                 <td role="cell" data-label="Alerts"><div className="material-alerts">
-                  {product.lowStock && <span className="pill material-low-summary">Low stock</span>}
-                  {!product.lowStock && !product.expiryLots.length && <span className="pill enabled">No alerts</span>}
+                  {(product.outOfStock || product.lowStock) && <span className="pill material-low-summary">{product.outOfStock ? 'Out of stock' : 'Low stock'}</span>}
+                  {!product.outOfStock && !product.lowStock && !product.expiryLots.length && <span className="pill enabled">No alerts</span>}
                   {product.expiryLots.map((lot, index) => <span className="pill material-expiry-summary" key={lot.id + '-' + index}>
                     {lot.expiresToday ? 'Expires today' : (lot.expired ? 'Expired ' : 'Expires ') + formatMaterialDate(lot.expiry)}
                     {' '}&middot; {number.format(lot.remaining)} {product.unit}

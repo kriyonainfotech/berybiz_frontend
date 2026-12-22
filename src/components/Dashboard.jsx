@@ -6,7 +6,8 @@ import './Dashboard.css';
 
 const money = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' });
 const number = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 3 });
-const reports = { stock: 'materials', purchases: 'materials/purchases', team: 'team', contacts: 'parties' };
+const reports = { purchases: 'materials/purchases', team: 'team', contacts: 'parties' };
+const stockReports = { stock: 'materials' };
 const liveReports = { production: 'production', ro: 'ro-filter', quality: 'ro-filter/alerts', machinery: 'machinery/alerts',
   sales: 'sales', finance: 'finance', outlets: 'outlets', tasks: 'tasks' };
 const indiaDay = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Kolkata' });
@@ -144,11 +145,14 @@ function useDashboardData(api, endpoints, revision, interval) {
 export default function Dashboard({ api, onNavigate }) {
   const [revision, setRevision] = useState(0);
   const results = useDashboardData(api, reports, revision);
+  const stockResults = useDashboardData(api, stockReports, revision, 30000);
   const live = useDashboardData(api, liveReports, revision, 30000);
-  const stock = results?.stock.value;
+  const stock = stockResults?.stock.value;
   const products = stock?.products;
   const tracked = products?.filter((product) => product.hasStockHistory ?? product.quantity > 0) ?? [];
-  const low = tracked.filter((product) => product.lowStock);
+  const outOfStock = tracked.filter((product) => product.outOfStock);
+  const low = tracked.filter((product) => product.lowStock && !product.outOfStock);
+  const stockAlerts = [...outOfStock, ...low];
   const expiring = products?.flatMap((product) => product.expiryLots.map((lot) => ({ product, lot })))
     .sort((a, b) => a.lot.expiry.localeCompare(b.lot.expiry)) ?? [];
   const purchases = results?.purchases.value?.entries?.slice(0, 5);
@@ -169,7 +173,7 @@ export default function Dashboard({ api, onNavigate }) {
   const pendingTasks = tasks?.filter((task) => task.version && task.status !== 'Done' && task.dueDate <= today).length;
   const runningMachines = production?.batches.filter((batch) => batch.status === 'running').length;
   const submittedReadings = ro?.slots.filter((slot) => slot.status === 'reported').length;
-  const failed = Object.values({ ...results, ...live }).some((result) => result.status === 'rejected');
+  const failed = Object.values({ ...results, ...stockResults, ...live }).some((result) => result.status === 'rejected');
   const openStock = () => onNavigate('materials.stock', 'stock');
   const openPurchases = () => onNavigate('materials.stock', 'purchases');
   const openProduction = () => onNavigate('production.batches', 'batches');
@@ -199,7 +203,7 @@ export default function Dashboard({ api, onNavigate }) {
         {machineryAlerts.join(' · ')} <span aria-hidden="true">↗</span>
       </button>}
     </div>}
-    {(!results || !live) && <p className="sr-only" role="status">Loading dashboard...</p>}
+    {(!results || !stockResults || !live) && <p className="sr-only" role="status">Loading dashboard...</p>}
     {failed && <div className="heading card dashboard-feedback" role="alert">
       <span>Some dashboard data could not be loaded.</span>
       <button type="button" onClick={() => setRevision((value) => value + 1)}>Retry</button>
@@ -282,14 +286,15 @@ export default function Dashboard({ api, onNavigate }) {
         </Panel>
         <Panel title="Stock alerts" action="View stock" onOpen={openStock}>
           {stock && <div className="dashboard-stock-counts">
+            <span><strong>{outOfStock.length}</strong> out of stock</span>
             <span><strong>{low.length}</strong> below minimum</span>
             <span><strong>{expiring.length}</strong> expiry alerts</span>
           </div>}
-          {stock && !low.length && !expiring.length && <p className="dashboard-empty-state">No active stock alerts.</p>}
-          {Boolean(low.length || expiring.length) && <ul className="dashboard-list">
-            {low.slice(0, 5).map((product) => <li key={product.id}>
+          {stock && !stockAlerts.length && !expiring.length && <p className="dashboard-empty-state">No active stock alerts.</p>}
+          {Boolean(stockAlerts.length || expiring.length) && <ul className="dashboard-list">
+            {stockAlerts.slice(0, 5).map((product) => <li key={product.id}>
               <div><strong>{product.name}</strong><small>{number.format(product.quantity)} {product.unit} in stock · Minimum {number.format(product.minimum)}</small></div>
-              <span className="pill material-low-summary">Low stock</span>
+              <span className="pill material-low-summary">{product.outOfStock ? 'Out of stock' : 'Low stock'}</span>
             </li>)}
             {expiring.slice(0, 5).map(({ product, lot }, index) => <li key={product.id + '-' + lot.id + '-' + index}>
               <div><strong>{product.name}</strong><small>{number.format(lot.remaining)} {product.unit} · {formatMaterialDate(lot.expiry)}</small></div>

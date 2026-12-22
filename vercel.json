@@ -1,5 +1,8 @@
 {
-  "rewrites": [
-    { "source": "/(.*)", "destination": "/index.html" }
+  "buildCommand": "npm run build -- --mode vercel",
+  "routes": [
+    { "src": "/api/(.*)", "dest": "${VITE_API_URL}/api/$1", "env": ["VITE_API_URL"] },
+    { "handle": "filesystem" },
+    { "src": "/(.*)", "dest": "/index.html" }
   ]
 }
