@@ -7,6 +7,7 @@ import MaterialActions, { IconActionButton } from './MaterialActions.jsx';
 import { readView, saveView } from '../viewStorage.js';
 import { apiUrl } from '../api.js';
 import { formatMaterialDate } from './materialDate.js';
+import { trStatic, useLanguage } from '../i18n/index.jsx';
 
 const tabLabels = {
   Machines: 'Machines',
@@ -19,9 +20,8 @@ const tabLabels = {
 const tabs = Object.keys(tabLabels);
 const teamTabs = ['Weekly Oiling', 'Fault Reports', 'Machines', 'Service History'];
 const statuses = ['Open', 'In repair', 'Fixed'];
-const oilingFilters = ['All machines', 'Due today', 'Missed', 'Scheduled'].map((label) => ({ label, value: label }));
+const oilingFilters = ['All machines', 'Due today', 'Missed', 'Scheduled'];
 const oilingPageSize = 10;
-const statusOptions = statuses.map((status) => ({ value: status, label: status }));
 const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' });
 const timestamp = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' });
 const monthLabel = new Intl.DateTimeFormat('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' });
@@ -40,11 +40,11 @@ const empty = { machines: [], faults: [], tasks: [], completed: [], expiries: []
 
 function readFile(file) {
   if (!file?.size) return Promise.resolve(undefined);
-  if (file.size > 2 * 1024 * 1024) return Promise.reject(new Error('Choose a file up to 2 MB.'));
+  if (file.size > 2 * 1024 * 1024) return Promise.reject(new Error(trStatic('Choose a file up to 2 MB.')));
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(reader.result);
-    reader.onerror = () => reject(new Error('The file could not be read.'));
+    reader.onerror = () => reject(new Error(trStatic('The file could not be read.')));
     reader.readAsDataURL(file);
   });
 }
@@ -66,6 +66,9 @@ function Records({ headings, rows, message, expandedRow, tableClass = '' }) {
 }
 
 export default function Machinery({ api, Dialog, admin, actions, onOpenTasks, readOnly = false }) {
+  const { tr, translateMessage } = useLanguage();
+  const statusOptions = statuses.map((status) => ({ value: status, label: tr(status) }));
+  const oilingFilterOptions = oilingFilters.map((label) => ({ label: tr(label), value: label }));
   const [data, setData] = useState(null);
   const visibleTabs = admin ? tabs : teamTabs;
   const tabKey = admin ? 'machinery-tab' : 'team-machinery-tab';
@@ -104,10 +107,10 @@ export default function Machinery({ api, Dialog, admin, actions, onOpenTasks, re
   const activeMachines = machines.filter((machine) => !machine.archived);
   const machineSearch = machineQuery.trim().toLowerCase();
   const listedMachines = activeMachines.filter((machine) => [machine.name, machine.model, machine.serial, machine.supplier]
-    .some((value) => value.toLowerCase().includes(machineSearch)));
+    .some((value) => value?.toLowerCase().includes(machineSearch)));
   const machineOptions = activeMachines.map((machine) => ({ value: machine._id, label: machine.name + ' · ' + machine.serial }));
   const historyOptions = [...machineOptions, ...machines.filter((machine) => machine.archived).map((machine) => ({
-    value: machine._id, label: machine.name + ' · ' + machine.serial + ' (Deleted)',
+    value: machine._id, label: machine.name + ' · ' + machine.serial + ' ' + tr('(Deleted)'),
   }))];
   const repairTotals = new Map();
   for (const expense of expenses) {
@@ -116,7 +119,7 @@ export default function Machinery({ api, Dialog, admin, actions, onOpenTasks, re
   const repairOptions = historyOptions.filter((option) => repairTotals.has(option.value));
   const repairSelection = repairOptions.some((option) => option.value === repairMachineId) ? repairMachineId : '';
   const visibleExpenses = repairSelection ? expenses.filter((expense) => expense.machineId === repairSelection) : expenses;
-  const machineName = (id) => machines.find((machine) => machine._id === id)?.name ?? 'Machine';
+  const machineName = (id) => machines.find((machine) => machine._id === id)?.name ?? tr('Machine');
   const canCreate = admin || actions.includes('create');
   const canReportFault = !readOnly && (admin || actions.includes('view'));
   const canEdit = admin || actions.includes('edit');
@@ -137,7 +140,7 @@ export default function Machinery({ api, Dialog, admin, actions, onOpenTasks, re
     const nextDue = machine.oilingManagedInTasks && !current ? '' : machine.nextOilingDue ?? current?.dueDate ?? start;
     return { machine, current, missed, status, nextDue };
   }).filter(({ machine, missed, status, nextDue }) =>
-    [machine.name, machine.model, machine.serial].some((value) => value.toLowerCase().includes(oilingSearch)) &&
+    [machine.name, machine.model, machine.serial].some((value) => value?.toLowerCase().includes(oilingSearch)) &&
     (!oilingDueDate || oilingDueDate === nextDue) &&
     (oilingFilter === 'All machines' || oilingFilter === status || (oilingFilter === 'Missed' && missed.length > 0)))
     .sort((a, b) => a.nextDue.localeCompare(b.nextDue) || a.machine.name.localeCompare(b.machine.name));
@@ -195,7 +198,7 @@ export default function Machinery({ api, Dialog, admin, actions, onOpenTasks, re
           .map(([key]) => [key, values.get(key)])), ...coverageDates, ...(oilingStart && { oilingStart }) };
         payload.price = Number(values.get('price'));
         payload.invoice = await readFile(values.get('file'));
-        await api('machinery/machines' + (record._id ? '/' + record._id : ''), record._id ? 'PUT' : 'POST', payload);
+        await api('machinery/machines' + (record._id ? '/' + encodeURIComponent(record._id) : ''), record._id ? 'PUT' : 'POST', payload);
       } else if (type === 'delete') {
         await api('machinery/machines/' + encodeURIComponent(record._id), 'DELETE');
       } else if (type === 'deleteFault') {
@@ -206,7 +209,7 @@ export default function Machinery({ api, Dialog, admin, actions, onOpenTasks, re
           machineId: selection, problem: values.get('problem'), photo: admin ? await readFile(values.get('file')) : editor.photo,
         });
       } else if (type === 'repair') {
-        await api('machinery/faults/' + record._id, 'PUT', {
+        await api('machinery/faults/' + encodeURIComponent(record._id), 'PUT', {
           status: selection, repairCost: Number(values.get('repairCost')), revision: record.revision ?? 0,
           paymentAccountId: editor.paymentAccountId, problem: values.get('problem'),
         });
@@ -233,16 +236,16 @@ export default function Machinery({ api, Dialog, admin, actions, onOpenTasks, re
   const selected = machineId || readView('machinery-history-machine', ['all', ...historyOptions.map((option) => option.value)], 'all');
   const service = [
     ...faults.flatMap((fault) => fault.history.map((entry, index) => ({
-      id: fault._id + ':' + index, at: entry.at, type: index ? 'Fault update' : 'Fault reported', by: entry.by,
+      id: fault._id + ':' + index, at: entry.at, type: tr(index ? 'Fault update' : 'Fault reported'), by: entry.by,
       machineId: fault.machineId,
-      details: (entry.problem ?? fault.originalProblem ?? fault.problem) + ' · ' + entry.status + (entry.repairCost ? ' · ' + money(entry.repairCost) : ''),
-      file: fault.hasPhoto && attachment('fault', fault._id, 'Fault photo'),
+      details: (entry.problem ?? fault.originalProblem ?? fault.problem) + ' · ' + tr(entry.status) + (entry.repairCost ? ' · ' + money(entry.repairCost) : ''),
+      file: fault.hasPhoto && attachment('fault', fault._id, tr('Fault photo')),
     }))),
     ...completed.map((task) => ({
-      id: task._id, at: task.completedAt, type: 'Weekly oiling', by: task.completedBy,
+      id: task._id + ':' + task.machineId, at: task.completedAt, type: tr('Weekly oiling'), by: task.completedBy,
       machineId: task.machineId,
-      details: 'Due ' + date(task.dueDate) + (task.late ? ' · Completed late' : ''),
-      file: attachment('oiling', task._id, 'Completion photo'),
+      details: tr('Due {date}', { date: date(task.dueDate) }) + (task.late ? ' · ' + tr('Completed late') : ''),
+      file: attachment('oiling', task._id, tr('Completion photo')),
     })),
   ].map((entry) => ({ ...entry, day: indiaDay.format(new Date(entry.at)) }))
     .sort((a, b) => b.at.localeCompare(a.at));
@@ -252,104 +255,109 @@ export default function Machinery({ api, Dialog, admin, actions, onOpenTasks, re
     (!historyDate || entry.day === historyDate) &&
     (!historyMonth || entry.day.startsWith(historyMonth + '-')));
 
-  const openOilingTasks = onOpenTasks && <button className="primary" type="button" onClick={onOpenTasks}>Open oiling tasks</button>;
+  const openOilingTasks = onOpenTasks && <button className="primary" type="button" onClick={onOpenTasks}>{tr('Open oiling tasks')}</button>;
   const editOilingSchedule = canEdit && activeMachines.length > 0 &&
-    <IconActionButton action="edit" label="Edit oiling schedule" onClick={() => open('schedule', activeMachines[0])} />;
+    <IconActionButton action="edit" label={tr('Edit oiling schedule')} onClick={() => open('schedule', activeMachines[0])} />;
 
   function machineTitle(machine) {
     const expanded = expandedMachineDetailsId === machine._id;
     return <>
       <strong>{machine.name}</strong>
       <small className="flavour-row-meta">{machine.model} · S/N {machine.serial}</small>
-      {admin && <small className="flavour-row-meta machine-oiling-start">Oiling starts {date(machine.oilingStart ?? machine.addedOn)}</small>}
+      {admin && <small className="flavour-row-meta machine-oiling-start">{tr('Oiling starts {date}', { date: date(machine.oilingStart ?? machine.addedOn) })}</small>}
       <button type="button" className="machine-details-toggle" aria-expanded={expanded}
-        aria-label={`${expanded ? 'Hide' : 'View'} details for ${machine.name}`}
+        aria-label={tr(expanded ? 'Hide details for {name}' : 'View details for {name}', { name: machine.name })}
         onClick={() => setExpandedMachineDetailsId(expanded ? null : machine._id)}>
-        {expanded ? 'Hide details' : 'View details'}
+        {tr(expanded ? 'Hide details' : 'View details')}
       </button>
     </>;
   }
 
+  const [deleteMachineBefore, deleteMachineAfter] = tr('Delete {name} from the machine list and stop its oiling schedule? Its service history will stay available.', { name: '\0' }).split('\0');
+  const [deleteFaultBefore, deleteFaultAfter] = tr('Delete the fault report for {name}?', { name: '\0' }).split('\0');
+  const [firstOilingBefore, firstOilingAfter] = tr('First oiling due on {date}, then every 7 days.', { date: '\0' }).split('\0');
+
   return <div className="machinery-page">
-    <PageHeader title={admin ? 'Machinery Management' : 'Machinery'}>
-      {data && canCreate && tab === 'Machines' && <button className="primary" onClick={() => open('machine')}><span aria-hidden="true">+ </span>Add machine</button>}
-      {data && canReportFault && (tab === 'Fault Reports' || !admin) && <button className="primary" disabled={!activeMachines.length} onClick={() => open('fault')}>Report fault</button>}
+    <PageHeader title={tr(admin ? 'Machinery Management' : 'Machinery')}>
+      {data && canCreate && tab === 'Machines' && <button className="primary" onClick={() => open('machine')}><span aria-hidden="true">+ </span>{tr('Add machine')}</button>}
+      {data && canReportFault && (tab === 'Fault Reports' || !admin) && <button className="primary" disabled={!activeMachines.length} onClick={() => open('fault')}>{tr('Report fault')}</button>}
     </PageHeader>
-    {error && <p className="error" role="alert">{error}</p>}
-    {notice && <p role="status">{notice}</p>}
-    {!data && !error && <p>Loading machinery…</p>}
+    {error && <p className="error" role="alert">{translateMessage(error)}</p>}
+    {notice && <p role="status">{tr(notice)}</p>}
+    {!data && !error && <p>{tr('Loading machinery…')}</p>}
     {data && <>
-      {!admin && <div className="team-operation-grid" aria-label="Machinery work">
+      {!admin && <div className="team-operation-grid" aria-label={tr('Machinery work')}>
         <button type="button" className="card team-operation-card" onClick={() => {
           setOilingQuery(''); setOilingDueDate(''); setOilingFilter('Due today'); setOilingPage(1);
           changeTab('Weekly Oiling');
         }}>
-          <span>Oiling due today</span><strong>{tasks.filter((task) => !task.missed).length}</strong>
+          <span>{tr('Oiling due today')}</span><strong>{tasks.filter((task) => !task.missed).length}</strong>
         </button>
         <button type="button" className="card team-operation-card" onClick={() => changeTab('Fault Reports')}>
-          <span>Unresolved faults</span><strong>{faults.filter((fault) => fault.status !== 'Fixed').length}</strong>
+          <span>{tr('Unresolved faults')}</span><strong>{faults.filter((fault) => fault.status !== 'Fixed').length}</strong>
         </button>
         <button type="button" className="card team-operation-card" onClick={() => changeTab('Machines')}>
-          <span>Active machines</span><strong>{activeMachines.length}</strong>
+          <span>{tr('Active machines')}</span><strong>{activeMachines.length}</strong>
         </button>
       </div>}
-      <nav className="team-views machinery-views" aria-label="Machinery views">
+      <nav className="team-views machinery-views" aria-label={tr('Machinery views')}>
         {visibleTabs.map((name) => <button type="button" key={name} aria-pressed={name === tab}
-          className={name === tab ? 'primary' : ''} onClick={() => changeTab(name)}>{tabLabels[name]}</button>)}
+          className={name === tab ? 'primary' : ''} onClick={() => changeTab(name)}>{tr(tabLabels[name])}</button>)}
       </nav>
-      <section className={tab === 'Machines' ? 'card production-directory machine-directory' : 'card'} aria-label={tabLabels[tab]}>
+      <section className={tab === 'Machines' ? 'card production-directory machine-directory' : 'card'} aria-label={tr(tabLabels[tab])}>
         {tab === 'Machines' && <>
           <div className="production-directory-heading machine-directory-toolbar">
-            <h2>{machineSearch ? listedMachines.length + ' of ' : ''}{activeMachines.length} {activeMachines.length === 1 ? 'machine' : 'machines'}</h2>
-            <input type="search" aria-label="Search machines" placeholder="Search name, model, serial or supplier"
+            <h2>{machineSearch ? tr('{shown} of {total} machines', { shown: listedMachines.length, total: activeMachines.length })
+              : `${activeMachines.length} ${tr(activeMachines.length === 1 ? 'machine' : 'machines')}`}</h2>
+            <input type="search" aria-label={tr('Search machines')} placeholder={tr('Search name, model, serial or supplier')}
               value={machineQuery} onChange={(event) => setMachineQuery(event.target.value)} />
           </div>
-          {admin ? <Records tableClass="machine-directory-table" headings={['Machine', 'Purchase', 'Coverage', 'Invoice', 'Actions']}
+          {admin ? <Records tableClass="machine-directory-table" headings={[tr('Machine'), tr('Purchase'), tr('Coverage'), tr('Invoice'), tr('Actions')]}
           rows={listedMachines.map((machine) => [machine._id,
             machineTitle(machine),
             <>{machine.supplier}<small className="flavour-row-meta">{date(machine.purchaseDate)} · {money(machine.price)}</small></>,
             machine.warrantyEnd || machine.guaranteeEnd ? <>
-              {machine.warrantyEnd && <div>Warranty {date(machine.warrantyEnd)}</div>}
-              {machine.guaranteeEnd && <div>Guarantee {date(machine.guaranteeEnd)}</div>}
+              {machine.warrantyEnd && <div>{tr('Warranty {date}', { date: date(machine.warrantyEnd) })}</div>}
+              {machine.guaranteeEnd && <div>{tr('Guarantee {date}', { date: date(machine.guaranteeEnd) })}</div>}
             </> : null,
-            machine.hasInvoice ? attachment('invoice', machine._id, 'View invoice') : null,
+            machine.hasInvoice ? attachment('invoice', machine._id, tr('View invoice')) : null,
             <MaterialActions label={machine.name} onHistory={() => history(machine._id)}
               onEdit={canEdit ? () => open('machine', machine) : undefined}
               onDelete={canDelete ? () => open('delete', machine) : undefined} />,
-          ])} message={activeMachines.length ? 'No machines match your search.' : 'No machines have been added.'} /> :
-            <Records tableClass="machine-directory-table" headings={['Machine', 'Oiling starts', 'Actions']}
+          ])} message={tr(activeMachines.length ? 'No machines match your search.' : 'No machines have been added.')} /> :
+            <Records tableClass="machine-directory-table" headings={[tr('Machine'), tr('Oiling starts'), tr('Actions')]}
               rows={listedMachines.map((machine) => [machine._id,
                 machineTitle(machine),
                 date(machine.oilingStart ?? machine.addedOn),
                 <MaterialActions label={machine.name} onHistory={() => history(machine._id)}
                   onEdit={canEdit ? () => open('machine', machine) : undefined}
                   onDelete={canDelete ? () => open('delete', machine) : undefined} />,
-              ])} message={activeMachines.length ? 'No machines match your search.' : 'No machines have been added.'} />}
+              ])} message={tr(activeMachines.length ? 'No machines match your search.' : 'No machines have been added.')} />}
         </>}
-        {tab === 'Fault Reports' && <Records headings={['Machine and problem', 'Reported by', 'Status', ...(admin ? ['Repair cost'] : []), 'Photo', 'Actions']}
+        {tab === 'Fault Reports' && <Records headings={[tr('Machine and problem'), tr('Reported by'), tr('Status'), ...(admin ? [tr('Repair cost')] : []), tr('Photo'), tr('Actions')]}
           rows={faults.map((fault) => [fault._id,
             <><strong>{machineName(fault.machineId)}</strong><div style={{ overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' }}>{fault.problem}</div></>,
             <>{fault.reportedBy}<small className="flavour-row-meta">{timestamp.format(new Date(fault.reportedAt))}</small></>,
-            fault.status, ...(admin ? [money(fault.repairCost)] : []), fault.hasPhoto ? attachment('fault', fault._id, 'View photo') : '—',
-            <MaterialActions label={machineName(fault.machineId) + ' fault'}
+            tr(fault.status), ...(admin ? [money(fault.repairCost)] : []), fault.hasPhoto ? attachment('fault', fault._id, tr('View photo')) : '—',
+            <MaterialActions label={machineName(fault.machineId) + ' ' + tr('fault')}
               onEdit={canEdit ? () => open('repair', fault) : undefined}
               onDelete={canDelete && !fault.repairPayment ? () => open('deleteFault', fault) : undefined} />,
-          ])} message="No faults have been reported." />}
+          ])} message={tr('No faults have been reported.')} />}
         {tab === 'Weekly Oiling' && <>
           <div className={admin ? undefined : 'team-oiling-toolbar'}>
           <div className="production-actions weekly-oiling-actions">
-            <input type="search" aria-label="Search machines by name, model or serial number" value={oilingQuery}
-              placeholder="Search machines" onChange={(event) => { setOilingQuery(event.target.value); setOilingPage(1); }} />
+            <input type="search" aria-label={tr('Search machines by name, model or serial number')} value={oilingQuery}
+              placeholder={tr('Search machines')} onChange={(event) => { setOilingQuery(event.target.value); setOilingPage(1); }} />
             {admin && openOilingTasks}
             {admin && editOilingSchedule}
           </div>
           <div className="oiling-toolbar weekly-oiling-filters">
-            <Dropdown label="Status" value={oilingFilter} options={oilingFilters}
+            <Dropdown label={tr('Status')} value={oilingFilter} options={oilingFilterOptions}
               onChange={(value) => { setOilingFilter(value); setOilingPage(1); }} />
-            <ExpiryCalendar label="Next oiling date" value={oilingDueDate} todayValue={today}
+            <ExpiryCalendar label={tr('Next oiling date')} value={oilingDueDate} todayValue={today}
               onChange={(value) => { setOilingDueDate(value); setOilingPage(1); }} />
             {oilingDueDate && <button type="button" className="oiling-clear-date" onClick={() => { setOilingDueDate(''); setOilingPage(1); }}>
-              Clear date filter
+              {tr('Clear date filter')}
             </button>}
           </div>
           {!admin && (openOilingTasks || editOilingSchedule) && <div className="actions team-oiling-tools">
@@ -357,7 +365,7 @@ export default function Machinery({ api, Dialog, admin, actions, onOpenTasks, re
             {openOilingTasks}
           </div>}
           </div>
-          <Records tableClass="weekly-oiling-table" headings={['Machine', 'Next oiling date', 'Status', 'Missed tasks', 'Actions']}
+          <Records tableClass="weekly-oiling-table" headings={[tr('Machine'), tr('Next oiling date'), tr('Status'), tr('Missed tasks'), tr('Actions')]}
             rows={shownOilingRows.map(({ machine, current, missed, status, nextDue }) => [machine._id,
               <button type="button" className="oiling-expand" aria-expanded={expandedOilingId === machine._id}
                 aria-controls={expandedOilingId === machine._id ? 'oiling-history-' + machine._id : undefined}
@@ -366,154 +374,154 @@ export default function Machinery({ api, Dialog, admin, actions, onOpenTasks, re
                 <span><strong>{machine.name}</strong><small className="flavour-row-meta">{machine.model} / S/N {machine.serial}</small></span>
               </button>,
               nextDue ? <strong>{date(nextDue)}</strong> : null,
-              current ? <span className="pill material-expiry-summary">Pending · Due today</span> : status,
+              current ? <span className="pill material-expiry-summary">{tr('Pending · Due today')}</span> : tr(status),
               missed.length ? <button type="button" className="oiling-missed-link" onClick={() => toggleOilingHistory(machine._id)}>
-                {missed.length} missed</button> : null,
-              <MaterialActions label={machine.name} editTitle="Edit schedule" deleteTitle="Delete machine"
+                {tr('{count} missed', { count: missed.length })}</button> : null,
+              <MaterialActions label={machine.name} editTitle={tr('Edit schedule')} deleteTitle={tr('Delete machine')}
                 onDone={canOil && current ? () => open('oil', current) : undefined}
                 onEdit={canEdit ? () => open('schedule', machine) : undefined}
                 onDelete={canDelete ? () => open('delete', machine) : undefined} />,
             ])}
             expandedRow={expandedMachine ? { id: expandedMachine._id, content: <section className="oiling-history-panel"
-              id={'oiling-history-' + expandedMachine._id} aria-label={expandedMachine.name + ' oiling history'}>
-              <h3>Oiling history</h3>
+              id={'oiling-history-' + expandedMachine._id} aria-label={tr('{name} oiling history', { name: expandedMachine.name })}>
+              <h3>{tr('Oiling history')}</h3>
               {expandedHistory.length ? <ul>{expandedHistory.map((task) => <li key={task._id ?? task.id}>
-                <strong>Due {date(task.dueDate)}</strong>
-                <span>{task.completedAt ? task.late ? 'Completed late' : 'Completed' : task.missed ? 'Missed' : 'Due today'}</span>
+                <strong>{tr('Due {date}', { date: date(task.dueDate) })}</strong>
+                <span>{tr(task.completedAt ? task.late ? 'Completed late' : 'Completed' : task.missed ? 'Missed' : 'Due today')}</span>
                 {task.completedAt ? <>
                   <span>{timestamp.format(new Date(task.completedAt))} · {task.completedBy}</span>
-                  {attachment('oiling', task._id, 'Completion photo')}
-                </> : canOil && <MaterialActions label={expandedMachine.name + ' on ' + date(task.dueDate)}
+                  {attachment('oiling', task._id, tr('Completion photo'))}
+                </> : canOil && <MaterialActions label={expandedMachine.name + ' · ' + date(task.dueDate)}
                   onDone={() => open('oil', task)} />}
-              </li>)}</ul> : <p className="muted">No oiling entries yet. Next due {date(expandedMachine.nextOilingDue ?? expandedMachine.oilingStart ?? expandedMachine.addedOn)}.</p>}
+              </li>)}</ul> : <p className="muted">{tr('No oiling entries yet. Next due {date}.', { date: date(expandedMachine.nextOilingDue ?? expandedMachine.oilingStart ?? expandedMachine.addedOn) })}</p>}
             </section> } : undefined}
-            message={activeMachines.length ? 'No machines match your filters.' : 'Add a machine to set its oiling schedule.'} />
-          {oilingPageCount > 1 && <nav className="oiling-pagination" aria-label="Machine pages">
-            <span>Page {visibleOilingPage} of {oilingPageCount} / {oilingRows.length} machines</span>
+            message={tr(activeMachines.length ? 'No machines match your filters.' : 'Add a machine to set its oiling schedule.')} />
+          {oilingPageCount > 1 && <nav className="oiling-pagination" aria-label={tr('Machine pages')}>
+            <span>{tr('Page {page} of {total} / {count} machines', { page: visibleOilingPage, total: oilingPageCount, count: oilingRows.length })}</span>
             <div className="production-actions">
-              <button type="button" disabled={visibleOilingPage === 1} onClick={() => setOilingPage(visibleOilingPage - 1)}>Previous</button>
-              <button type="button" disabled={visibleOilingPage === oilingPageCount} onClick={() => setOilingPage(visibleOilingPage + 1)}>Next</button>
+              <button type="button" disabled={visibleOilingPage === 1} onClick={() => setOilingPage(visibleOilingPage - 1)}>{tr('Previous')}</button>
+              <button type="button" disabled={visibleOilingPage === oilingPageCount} onClick={() => setOilingPage(visibleOilingPage + 1)}>{tr('Next')}</button>
             </div>
           </nav>}
         </>}
         {tab === 'Reminders' && <>
           <section className="machine-reminder-group">
-          <h2>Warranty and guarantee</h2>
-          <Records tableClass="machine-detail-table" headings={['Machine', 'Coverage', 'End date', 'Status']}
-            rows={expiries.map((item) => [item.machineId + item.type, machineName(item.machineId), item.type,
-              date(item.date), item.expired ? 'Expired' : 'Expires within 30 days',
-            ])} message="No coverage has expired or is due to expire within 30 days." />
+          <h2>{tr('Warranty and guarantee')}</h2>
+          <Records tableClass="machine-detail-table" headings={[tr('Machine'), tr('Coverage'), tr('End date'), tr('Status')]}
+            rows={expiries.map((item) => [item.machineId + item.type, machineName(item.machineId), tr(item.type),
+              date(item.date), tr(item.expired ? 'Expired' : 'Expires within 30 days'),
+            ])} message={tr('No coverage has expired or is due to expire within 30 days.')} />
           </section>
-          {admin && <section className="machine-reminder-group"><h2>Missed oiling</h2>
-            <Records tableClass="machine-detail-table missed-oiling-table" headings={['Machine', 'Due date']}
+          {admin && <section className="machine-reminder-group"><h2>{tr('Missed oiling')}</h2>
+            <Records tableClass="machine-detail-table missed-oiling-table" headings={[tr('Machine'), tr('Due date')]}
             rows={[
               ...tasks.filter((task) => task.missed).map((task) => [task.id, machineName(task.machineId), date(task.dueDate)]),
               ...(data.assignedOverdue ?? []).map((task) => [task._id, task.machinesCovered?.length
                 ? task.title : machineName(task.machineId), date(task.dueDate)]),
             ]}
-            message="No outstanding missed oiling tasks." /></section>}
+            message={tr('No outstanding missed oiling tasks.')} /></section>}
         </>}
         {tab === 'Service History' && <>
           <div className="oiling-toolbar service-history-toolbar">
-            <Dropdown label="Machine" value={selected} options={[{ value: 'all', label: 'All machines' }, ...historyOptions]} onChange={selectMachine} />
-            <ExpiryCalendar label="Activity date" value={historyDate} todayValue={today} max={today}
+            <Dropdown label={tr('Machine')} value={selected} options={[{ value: 'all', label: tr('All machines') }, ...historyOptions]} onChange={selectMachine} />
+            <ExpiryCalendar label={tr('Activity date')} value={historyDate} todayValue={today} max={today}
               onChange={(value) => { setHistoryDate(value); if (value) setHistoryMonth(''); }} />
-            <Dropdown ariaLabel="Month" value={historyMonth} onChange={(value) => { setHistoryMonth(value); if (value) setHistoryDate(''); }}
-              options={[{ value: '', label: 'All months' }, ...historyMonths.map((month) => ({
+            <Dropdown ariaLabel={tr('Month')} value={historyMonth} onChange={(value) => { setHistoryMonth(value); if (value) setHistoryDate(''); }}
+              options={[{ value: '', label: tr('All months') }, ...historyMonths.map((month) => ({
                 value: month, label: monthLabel.format(new Date(month + '-01T00:00:00Z')),
               }))]} />
             {(selected !== 'all' || historyDate || historyMonth) && <button type="button" className="oiling-clear-date"
-              onClick={() => { selectMachine('all'); setHistoryDate(''); setHistoryMonth(''); }}>Clear filters</button>}
+              onClick={() => { selectMachine('all'); setHistoryDate(''); setHistoryMonth(''); }}>{tr('Clear filters')}</button>}
           </div>
           <Records tableClass={'machine-detail-table service-history-table' + (admin ? '' : ' team-service-history-table')}
-            headings={['Date', 'Machine', 'Activity', 'By', 'Details', 'Attachment']}
+            headings={[tr('Date'), tr('Machine'), tr('Activity'), tr('By'), tr('Details'), tr('Attachment')]}
             rows={filteredHistory.map((entry) => [entry.id, timestamp.format(new Date(entry.at)), machineName(entry.machineId),
               entry.type, entry.by, entry.details, entry.file || null])}
-            message={service.length ? 'No service activity matches your filters.' : 'No service activity recorded.'} />
+            message={tr(service.length ? 'No service activity matches your filters.' : 'No service activity recorded.')} />
         </>}
         {tab === 'Repair Expenses' && <>
           <div className="machine-directory-toolbar repair-expenses-summary">
-            <h2>Repair costs by machine</h2>
-            <strong>Total {money([...repairTotals.values()].reduce((total, cost) => total + cost, 0) / 100)}</strong>
+            <h2>{tr('Repair costs by machine')}</h2>
+            <strong>{tr('Total')} {money([...repairTotals.values()].reduce((total, cost) => total + cost, 0) / 100)}</strong>
           </div>
-          <Records tableClass="machine-detail-table repair-totals-table" headings={['Machine', 'Repair cost', 'Actions']}
+          <Records tableClass="machine-detail-table repair-totals-table" headings={[tr('Machine'), tr('Repair cost'), tr('Actions')]}
             rows={repairOptions.map((option) => [option.value, option.label, money((repairTotals.get(option.value) ?? 0) / 100),
-              <MaterialActions label={option.label} viewTitle="View repair records" onView={() => setRepairMachineId(option.value)} />,
-            ])} message="No repair expenses have been recorded." />
+              <MaterialActions label={option.label} viewTitle={tr('View repair records')} onView={() => setRepairMachineId(option.value)} />,
+            ])} message={tr('No repair expenses have been recorded.')} />
           {repairOptions.length > 0 && <>
             <div className="oiling-toolbar">
-              <Dropdown label="Repair records" value={repairSelection}
-                options={[{ value: '', label: 'All machines' }, ...repairOptions]} onChange={setRepairMachineId} />
+              <Dropdown label={tr('Repair records')} value={repairSelection}
+                options={[{ value: '', label: tr('All machines') }, ...repairOptions]} onChange={setRepairMachineId} />
             </div>
-            <Records tableClass="machine-detail-table repair-records-table" headings={['Machine', 'Fault', 'Expense date', 'Cost', 'Payment account']}
+            <Records tableClass="machine-detail-table repair-records-table" headings={[tr('Machine'), tr('Fault'), tr('Expense date'), tr('Cost'), tr('Payment account')]}
             rows={visibleExpenses.map((fault) => [fault._id, machineName(fault.machineId), fault.problem, date(fault.expenseDate), money(fault.repairCost),
-              fault.repairPayment ? fault.repairPayment.accountName + ' · ' + date(fault.repairPayment.day) : 'Unpaid'])}
-            message={repairSelection ? 'No repair expenses recorded for this machine.' : 'No repair expenses have been recorded.'} />
+              fault.repairPayment ? fault.repairPayment.accountName + ' · ' + date(fault.repairPayment.day) : tr('Unpaid')])}
+            message={tr(repairSelection ? 'No repair expenses recorded for this machine.' : 'No repair expenses have been recorded.')} />
           </>}
         </>}
       </section>
     </>}
-    {editor && <Dialog title={{ machine: editor.record._id ? 'Edit machine' : 'Add machine', fault: 'Report fault',
+    {editor && <Dialog title={tr({ machine: editor.record._id ? 'Edit machine' : 'Add machine', fault: 'Report fault',
       repair: 'Edit fault report', oil: 'Complete weekly oiling', schedule: 'Edit oiling schedule',
-      delete: 'Delete machine?', deleteFault: 'Delete fault report?' }[editor.type]}
+      delete: 'Delete machine?', deleteFault: 'Delete fault report?' }[editor.type])}
       busy={busy} onDismiss={() => setEditor(null)} className="team-member-dialog production-dialog machinery-dialog">
       <form onSubmit={save}>
         <div className="dialog-body production-form">
           {editor.type === 'delete' && <p>
-            Delete <strong>{editor.record.name}</strong> from the machine list and stop its oiling schedule? Its service history will stay available.
+            {deleteMachineBefore}<strong>{editor.record.name}</strong>{deleteMachineAfter}
           </p>}
-          {editor.type === 'deleteFault' && <p>Delete the fault report for <strong>{machineName(editor.record.machineId)}</strong>?</p>}
+          {editor.type === 'deleteFault' && <p>{deleteFaultBefore}<strong>{machineName(editor.record.machineId)}</strong>{deleteFaultAfter}</p>}
           {editor.type === 'machine' && <div className="machinery-fields">
-            {fields.map(([key, label, type]) => type === 'date'
-              ? <ExpiryCalendar key={key} label={key === 'oilingStart' && !editor.record._id ? 'Oiling start date (defaults to today)' : label}
-                  value={machineDates[key]} todayValue={todayInIndia()} required={key === 'purchaseDate' || (key === 'oilingStart' && Boolean(editor.record._id))} disabled={busy}
+            {fields.filter(([key]) => key !== 'oilingStart').map(([key, label, type]) => type === 'date'
+              ? <ExpiryCalendar key={key} label={tr(label)}
+                  value={machineDates[key]} todayValue={todayInIndia()} required={key === 'purchaseDate'} disabled={busy}
                   onChange={(value) => setMachineDates((current) => ({ ...current, [key]: value }))} />
-              : <label key={key}>{label}<input name={key} defaultValue={editor.record[key] ?? ''} required maxLength={200} /></label>)}
-            <label>Purchase price<input type="number" name="price" min="0" max="1000000000" step="0.01" required defaultValue={editor.record.price} /></label>
-            <label className="machinery-invoice">{editor.record.hasInvoice ? 'Replace invoice' : 'Invoice'}<input name="file" type="file" accept={photoTypes + ',application/pdf'} /></label>
+              : <label key={key}>{tr(label)}<input name={key} defaultValue={editor.record[key] ?? ''} required maxLength={200} /></label>)}
+            <label>{tr('Purchase price')}<input type="number" name="price" min="0" max="1000000000" step="0.01" required defaultValue={editor.record.price} /></label>
+            <label className="machinery-invoice">{tr(editor.record.hasInvoice ? 'Replace invoice' : 'Invoice')}<input name="file" type="file" accept={photoTypes + ',application/pdf'} /></label>
           </div>}
           {editor.type === 'fault' && <>
-            <Dropdown label="Machine" placeholder="Select a machine" value={editor.selection} options={machineOptions}
+            <Dropdown label={tr('Machine')} placeholder={tr('Select a machine')} value={editor.selection} options={machineOptions}
               disabled={busy} onChange={(selection) => setEditor((current) => ({ ...current, selection }))} />
-            <label>Problem<textarea name="problem" rows={4} required maxLength={2000} /></label>
-            {admin ? <label>Photo<input type="file" name="file" accept={photoTypes} /></label> :
-              <CameraCapture photo={editor.photo} disabled={busy} label="Live photo (optional)"
-                openLabel="Take photo" previewAlt="Captured machine fault"
+            <label>{tr('Problem')}<textarea name="problem" rows={4} required maxLength={2000} /></label>
+            {admin ? <label>{tr('Photo')}<input type="file" name="file" accept={photoTypes} /></label> :
+              <CameraCapture photo={editor.photo} disabled={busy} label={tr('Live photo (optional)')}
+                openLabel={tr('Take photo')} previewAlt={tr('Captured machine fault')}
                 onPhoto={(photo) => setEditor((current) => ({ ...current, photo }))} />}
           </>}
           {editor.type === 'repair' && <>
-            <label>Problem<textarea name="problem" rows={3} maxLength={2000} required defaultValue={editor.record.problem} /></label>
-            <Dropdown label="Status" value={editor.selection} options={statusOptions}
+            <label>{tr('Problem')}<textarea name="problem" rows={3} maxLength={2000} required defaultValue={editor.record.problem} /></label>
+            <Dropdown label={tr('Status')} value={editor.selection} options={statusOptions}
               disabled={busy} onChange={(selection) => setEditor((current) => ({ ...current, selection }))} />
-            <label>Repair cost<input type="number" name="repairCost" min="0" max="1000000000" step="0.01" required defaultValue={editor.record.repairCost} /></label>
-            <Dropdown label="Repair payment account" value={editor.paymentAccountId} disabled={busy}
+            <label>{tr('Repair cost')}<input type="number" name="repairCost" min="0" max="1000000000" step="0.01" required defaultValue={editor.record.repairCost} /></label>
+            <Dropdown label={tr('Repair payment account')} value={editor.paymentAccountId} disabled={busy}
               options={[
-                ...(editor.record.repairPayment ? [] : [{ value: '', label: 'Unpaid' }]),
+                ...(editor.record.repairPayment ? [] : [{ value: '', label: tr('Unpaid') }]),
                 ...paymentAccounts.map(({ id, name }) => ({ value: id, label: name })),
                 ...(editor.record.repairPayment && !paymentAccounts.some(({ id }) => id === editor.record.repairPayment.accountId)
-                  ? [{ value: editor.record.repairPayment.accountId, label: editor.record.repairPayment.accountName + ' (Deleted)' }] : []),
+                  ? [{ value: editor.record.repairPayment.accountId, label: editor.record.repairPayment.accountName + ' ' + tr('(Deleted)') }] : []),
               ]} onChange={(paymentAccountId) => setEditor((current) => ({ ...current, paymentAccountId }))} />
-            <p className="muted">{paymentAccounts.length || editor.record.repairPayment
+            <p className="muted">{tr(paymentAccounts.length || editor.record.repairPayment
               ? 'Select the account used to pay the repair. The cost will appear under Accounts → Expense → Repairs.'
-              : 'Add an account in Accounts before posting a repair payment.'}</p>
+              : 'Add an account in Accounts before posting a repair payment.')}</p>
           </>}
           {editor.type === 'oil' && <>
-            <p>{machineName(editor.record.machineId)} · Due {date(editor.record.dueDate)}</p>
-            <label>Completion photo<input type="file" name="file" accept={photoTypes} required /></label>
+            <p>{machineName(editor.record.machineId)} · {tr('Due {date}', { date: date(editor.record.dueDate) })}</p>
+            <label>{tr('Completion photo')}<input type="file" name="file" accept={photoTypes} required /></label>
           </>}
           {editor.type === 'schedule' && <>
-            <Dropdown label="Machine" value={editor.selection} options={machineOptions} disabled={busy}
+            <Dropdown label={tr('Machine')} value={editor.selection} options={machineOptions} disabled={busy}
               onChange={(id) => open('schedule', machines.find((machine) => machine._id === id))} />
-            <ExpiryCalendar label="Oiling start date" value={scheduleDate} required disabled={busy} onChange={setScheduleDate} />
-            {scheduleDate && <p aria-live="polite">First oiling due on <strong>{date(scheduleDate)}</strong>, then every 7 days.</p>}
+            <ExpiryCalendar label={tr('Oiling start date')} value={scheduleDate} required disabled={busy} onChange={setScheduleDate} />
+            {scheduleDate && <p aria-live="polite">{firstOilingBefore}<strong>{date(scheduleDate)}</strong>{firstOilingAfter}</p>}
           </>}
-          {formError && <p className="error" role="alert">{formError}</p>}
+          {formError && <p className="error" role="alert">{translateMessage(formError)}</p>}
         </div>
         <footer className="dialog-footer actions">
-          <button type="button" autoFocus={['delete', 'deleteFault'].includes(editor.type)} disabled={busy} onClick={() => setEditor(null)}>Cancel</button>
+          <button type="button" autoFocus={['delete', 'deleteFault'].includes(editor.type)} disabled={busy} onClick={() => setEditor(null)}>{tr('Cancel')}</button>
           {['delete', 'deleteFault'].includes(editor.type)
-            ? <IconActionButton action="delete" type="submit" label={editor.type === 'deleteFault' ? 'Delete fault report' : 'Delete machine'} disabled={busy} aria-busy={busy} />
-            : <button type="submit" className="primary" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>}
+            ? <IconActionButton action="delete" type="submit" label={tr(editor.type === 'deleteFault' ? 'Delete fault report' : 'Delete machine')} disabled={busy} aria-busy={busy} />
+            : <button type="submit" className="primary" disabled={busy}>{busy ? tr('Saving…') : tr('Save')}</button>}
         </footer>
       </form>
     </Dialog>}

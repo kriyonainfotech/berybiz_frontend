@@ -1,4 +1,6 @@
-﻿const encoder = new TextEncoder();
+﻿import { trStatic } from '../i18n/index.jsx';
+
+const encoder = new TextEncoder();
 const xml = (value) => String(value ?? '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, '')
   .replace(/[<>&"']/g, (character) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&apos;' })[character]);
 const spreadsheet = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
@@ -69,7 +71,7 @@ export function reportWorkbook(headers, rows) {
     '_rels/.rels': '<Relationships xmlns="' + packageRelationships + '"><Relationship Id="rId1" Type="' +
       relationships + '/officeDocument" Target="xl/workbook.xml"/></Relationships>',
     'xl/workbook.xml': '<workbook xmlns="' + spreadsheet + '" xmlns:r="' + relationships +
-      '"><sheets><sheet name="Report" sheetId="1" r:id="rId1"/></sheets></workbook>',
+      '"><sheets><sheet name="' + xml(trStatic('Report')) + '" sheetId="1" r:id="rId1"/></sheets></workbook>',
     'xl/_rels/workbook.xml.rels': '<Relationships xmlns="' + packageRelationships + '"><Relationship Id="rId1" Type="' +
       relationships + '/worksheet" Target="worksheets/sheet1.xml"/></Relationships>',
     'xl/worksheets/sheet1.xml': '<worksheet xmlns="' + spreadsheet + '"><sheetData>' + sheet + '</sheetData></worksheet>',

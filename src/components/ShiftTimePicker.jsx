@@ -1,4 +1,5 @@
 ﻿import { useId, useLayoutEffect, useRef, useState } from 'react';
+import { useLanguage } from '../i18n/index.jsx';
 
 const pad = (number) => String(number).padStart(2, '0');
 const hours = Array.from({ length: 12 }, (_, index) => pad(index + 1));
@@ -30,6 +31,7 @@ function TimeWheel({ label, options, value, onChange }) {
 }
 
 export default function ShiftTimePicker({ label, value, onChange, disabled = false }) {
+  const { tr } = useLanguage();
   const id = useId();
   const trigger = useRef(null);
   const panel = useRef(null);
@@ -64,7 +66,7 @@ export default function ShiftTimePicker({ label, value, onChange, disabled = fal
     window.addEventListener('resize', position);
     window.addEventListener('scroll', position, true);
     return () => {
-      popup.hidePopover();
+      if (popup.matches(':popover-open')) popup.hidePopover();
       document.removeEventListener('pointerdown', closeOutside);
       window.removeEventListener('resize', position);
       window.removeEventListener('scroll', position, true);
@@ -90,16 +92,16 @@ export default function ShiftTimePicker({ label, value, onChange, disabled = fal
     <span id={id} className="dropdown-label">{label}</span>
     <button ref={trigger} type="button" className="dropdown-trigger" disabled={disabled} aria-expanded={open && !disabled}
       aria-controls={id + '-picker'} aria-labelledby={id + ' ' + id + '-value'} onClick={() => setOpen(!open)}>
-      <span id={id + '-value'}>{hour}:{minute} {period}</span><span className="dropdown-chevron" aria-hidden="true" />
+      <span id={id + '-value'}>{hour}:{minute} {tr(period)}</span><span className="dropdown-chevron" aria-hidden="true" />
     </button>
     <div ref={panel} id={id + '-picker'} className="shift-wheel-panel" popover="manual">
       {open && <>
         <div className="shift-wheel-columns">
-          <TimeWheel label="Hour" options={hours} value={hour} onChange={(next) => select(next, minute, period)} />
-          <TimeWheel label="Minute" options={minutes} value={minute} onChange={(next) => select(hour, next, period)} />
-          <TimeWheel label="AM or PM" options={periods} value={period} onChange={(next) => select(hour, minute, next)} />
+          <TimeWheel label={tr('Hour')} options={hours} value={hour} onChange={(next) => select(next, minute, period)} />
+          <TimeWheel label={tr('Minute')} options={minutes} value={minute} onChange={(next) => select(hour, next, period)} />
+          <TimeWheel label={tr('AM or PM')} options={periods} value={period} onChange={(next) => select(hour, minute, next)} />
         </div>
-        <button type="button" className="shift-wheel-done" onClick={close}>Done</button>
+        <button type="button" className="shift-wheel-done" onClick={close}>{tr('Done')}</button>
       </>}
     </div>
   </div>;

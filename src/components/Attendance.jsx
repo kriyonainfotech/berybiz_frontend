@@ -1,10 +1,11 @@
 import { DownloadIcon, IconActionButton } from './MaterialActions.jsx';
-﻿import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { attendancePdf, downloadPdf, teamAttendancePdf } from './attendancePdf.js';
 import TeamDialog from './TeamDialog.jsx';
 import ExpiryCalendar from './ExpiryCalendar.jsx';
 import ShiftTimePicker from './ShiftTimePicker.jsx';
+import { translateShiftLabel, useLanguage } from '../i18n/index.jsx';
 
 const statuses = {
   present: { code: 'P', label: 'Present' },
@@ -54,6 +55,7 @@ async function downloadMonthlyReport(api, date, member) {
 
 
 function MonthlyTeamReport({ api, date, members, onClose }) {
+  const { tr, translateMessage } = useLanguage();
   const [rows, setRows] = useState(null);
   const [error, setError] = useState('');
   const [downloadError, setDownloadError] = useState('');
@@ -89,27 +91,28 @@ function MonthlyTeamReport({ api, date, members, onClose }) {
     }
   }
 
-  return <TeamDialog title="Monthly team report" subtitle={month} className="monthly-team-report" onDismiss={onClose}>
+  return <TeamDialog title={tr('Monthly team report')} subtitle={month} className="monthly-team-report" onDismiss={onClose}>
     <div className="dialog-body">
       {error ? <div className="attendance-feedback">
-        <p className="error" role="alert">{error}</p>
-        <button type="button" onClick={() => { setError(''); retry((value) => value + 1); }}>Retry</button>
-      </div> : !rows ? <p role="status">Loading monthly attendance…</p> : <table>
-        <thead><tr><th scope="col">Team member</th>{reportColumns.map(({ key, label }) => <th key={key} scope="col">{label}</th>)}</tr></thead>
+        <p className="error" role="alert">{translateMessage(error)}</p>
+        <button type="button" onClick={() => { setError(''); retry((value) => value + 1); }}>{tr('Retry')}</button>
+      </div> : !rows ? <p role="status">{tr('Loading monthly attendance…')}</p> : <table>
+        <thead><tr><th scope="col">{tr('Team member')}</th>{reportColumns.map(({ key, label }) => <th key={key} scope="col">{tr(label)}</th>)}</tr></thead>
         <tbody>{rows.map(({ id, name, counts }) => <tr key={id}>
           <th scope="row">{name}</th>{reportColumns.map(({ key }) => <td key={key}>{counts[key]}</td>)}
         </tr>)}</tbody>
       </table>}
-      {downloadError && <p className="error" role="alert">{downloadError}</p>}
+      {downloadError && <p className="error" role="alert">{translateMessage(downloadError)}</p>}
     </div>
     <footer className="dialog-footer">
       <button type="button" className="attendance-report" disabled={!rows?.length} onClick={exportReport}
-        title="Download team PDF" aria-label={'Download team PDF for ' + month}><DownloadIcon /></button>
+        title={tr('Download team PDF')} aria-label={tr('Download team PDF') + ' · ' + month}><DownloadIcon /></button>
     </footer>
   </TeamDialog>;
 }
 
 function AttendanceHistory({ api, date, onClose }) {
+  const { tr, lang, translateMessage } = useLanguage();
   const [changes, setChanges] = useState(null);
   const [error, setError] = useState('');
   const [attempt, retry] = useState(0);
@@ -120,25 +123,28 @@ function AttendanceHistory({ api, date, onClose }) {
       .catch((failure) => { if (active) setError(failure.status === 404 ? backendUpdateMessage : failure.message); });
     return () => { active = false; };
   }, [api, date, attempt]);
-  return <TeamDialog title="Attendance edit history" subtitle={fullDay.format(asDate(date))} className="monthly-team-report" onDismiss={onClose}>
+  return <TeamDialog title={tr('Attendance edit history')} subtitle={fullDay.format(asDate(date))} className="monthly-team-report" onDismiss={onClose}>
     <div className="dialog-body">
       {error ? <div className="attendance-feedback">
-        <p className="error" role="alert">{error}</p>
-        <button type="button" onClick={() => { setError(''); retry((value) => value + 1); }}>Retry</button>
-      </div> : !changes ? <p role="status">Loading edit history…</p> : changes.length ? <table>
-        <thead><tr><th scope="col">Team member / day</th><th scope="col">Change</th><th scope="col">Changed by</th><th scope="col">Time (IST)</th></tr></thead>
+        <p className="error" role="alert">{translateMessage(error)}</p>
+        <button type="button" onClick={() => { setError(''); retry((value) => value + 1); }}>{tr('Retry')}</button>
+      </div> : !changes ? <p role="status">{tr('Loading edit history…')}</p> : changes.length ? <table>
+        <thead><tr><th scope="col">{tr('Team member / day')}</th><th scope="col">{tr('Change')}</th><th scope="col">{tr('Changed by')}</th><th scope="col">{tr('Time (IST)')}</th></tr></thead>
         <tbody>{changes.map(({ at, name, actor, previous, status, source }, index) => {
-          const fallback = source === 'holiday' ? 'Holiday off' : 'Date default';
+          const fallback = lang === 'gu'
+            ? (source === 'holiday' ? 'રજા બંધ' : 'તારીખ ડિફોલ્ટ')
+            : (source === 'holiday' ? 'Holiday off' : 'Date default');
           return <tr key={index}><th scope="row">{name}</th>
-            <td>{statuses[previous]?.label ?? fallback} → {statuses[status]?.label ?? fallback}{source === 'bulk' && <small>Mark All Present</small>}</td>
+            <td>{statuses[previous] ? tr(statuses[previous].label) : fallback} → {statuses[status] ? tr(statuses[status].label) : fallback}{source === 'bulk' && <small>{tr('Mark All Present')}</small>}</td>
             <td>{actor}</td><td>{historyTime.format(new Date(at))}</td></tr>;
         })}</tbody>
-      </table> : <p className="muted">No changes recorded for this date yet.</p>}
+      </table> : <p className="muted">{tr('No changes recorded for this date yet.')}</p>}
     </div>
   </TeamDialog>;
 }
 
 function AttendanceCalendar({ date, today, holidays, onChange, disabled, selectedDates, onToggle, isUnavailable, children }) {
+  const { tr } = useLanguage();
   const selected = asDate(date);
   const year = selected.getUTCFullYear();
   const month = selected.getUTCMonth();
@@ -153,36 +159,37 @@ function AttendanceCalendar({ date, today, holidays, onChange, disabled, selecte
     onChange(dateKey(next));
   }
 
-  return <aside className="attendance-calendar" aria-label="Attendance calendar">
+  return <aside className="attendance-calendar" aria-label={tr('Attendance calendar')}>
     <div className="attendance-calendar-toolbar">
-      <button type="button" aria-label="Previous month" disabled={disabled || (year === 1000 && month === 0)} onClick={() => moveMonth(-1)}>‹</button>
+      <button type="button" aria-label={tr('Previous month')} disabled={disabled || (year === 1000 && month === 0)} onClick={() => moveMonth(-1)}>‹</button>
       <strong>{monthLabel.format(selected)}</strong>
-      <button type="button" aria-label="Next month" disabled={disabled || (year === 9999 && month === 11)} onClick={() => moveMonth(1)}>›</button>
-      <button type="button" disabled={disabled} onClick={() => onChange(today)}>Today</button>
+      <button type="button" aria-label={tr('Next month')} disabled={disabled || (year === 9999 && month === 11)} onClick={() => moveMonth(1)}>›</button>
+      <button type="button" disabled={disabled} onClick={() => onChange(today)}>{tr('Today')}</button>
     </div>
     <div className="attendance-month" role="group" aria-label={monthLabel.format(selected)}>
-      {weekdays.map((name) => <small key={name}>{name}</small>)}
+      {weekdays.map((name) => <small key={name}>{tr(name.slice(0, 2))}</small>)}
       {Array.from({ length: offset }, (_, index) => <span key={'space-' + index} />)}
       {Array.from({ length: days }, (_, index) => {
         const day = new Date(Date.UTC(year, month, index + 1));
         const key = dateKey(day);
         const holiday = holidays.has(key);
         return <button type="button" key={key} data-holiday={holiday || undefined}
-          aria-label={fullDay.format(day) + (holiday ? ', Factory holiday' : '')} aria-current={key === today ? 'date' : undefined}
+          aria-label={fullDay.format(day) + (holiday ? ', ' + tr('Factory holiday') : '')} aria-current={key === today ? 'date' : undefined}
           aria-pressed={selectedDates ? selectedDates.has(key) : key === date}
           disabled={disabled || isUnavailable?.(holiday)} onClick={() => (onToggle ?? onChange)(key)}>
           {index + 1}{holiday && <span className="calendar-holiday-dot" aria-hidden="true" />}
         </button>;
       })}
     </div>
-    <p className="calendar-holiday-legend"><span className="calendar-holiday-dot" aria-hidden="true" />Factory holiday</p>
-    <ExpiryCalendar label="Jump to attendance date" min="1000-01-01" max="9999-12-31"
+    <p className="calendar-holiday-legend"><span className="calendar-holiday-dot" aria-hidden="true" />{tr('Factory holiday')}</p>
+    <ExpiryCalendar label={tr('Jump to attendance date')} min="1000-01-01" max="9999-12-31"
       value={date} todayValue={today} disabled={disabled} required onChange={onChange} />
     {children}
   </aside>;
 }
 
 function HolidayCalendarDialog({ api, date, today, factoryHoliday, saving, onCancel, onSave }) {
+  const { tr, lang, translateMessage } = useLanguage();
   const [calendarDate, setCalendarDate] = useState(date);
   const [remove, setRemove] = useState(factoryHoliday);
   const [selected, setSelected] = useState(() => new Set([date]));
@@ -215,9 +222,9 @@ function HolidayCalendarDialog({ api, date, today, factoryHoliday, saving, onCan
     }
   }
 
-  return <TeamDialog title="Factory holidays" busy={saving} onDismiss={onCancel}>
+  return <TeamDialog title={tr('Factory holidays')} busy={saving} onDismiss={onCancel}>
     <div className="dialog-body">
-      <div className="team-views" role="group" aria-label="Holiday action">
+      <div className="team-views" role="group" aria-label={tr('Holiday action')}>
         {[false, true].map((mode) => <button key={String(mode)} type="button" disabled={saving}
           aria-pressed={remove === mode} onClick={() => {
             if (remove !== mode) {
@@ -225,9 +232,9 @@ function HolidayCalendarDialog({ api, date, today, factoryHoliday, saving, onCan
               setSelected(new Set());
               setError('');
             }
-          }}>{mode ? 'Remove holidays' : 'Set holidays'}</button>)}
+          }}>{lang === 'gu' ? (mode ? 'રજાઓ દૂર કરો' : 'રજાઓ સેટ કરો') : (mode ? 'Remove holidays' : 'Set holidays')}</button>)}
       </div>
-      <p>Select dates on the calendar. Selections stay when you change months.</p>
+      <p>{tr('Select dates on the calendar. Selections stay when you change months.')}</p>
       <AttendanceCalendar date={calendarDate} today={today} holidays={current?.dates ?? new Set()}
         selectedDates={selected} onChange={setCalendarDate} disabled={saving}
         isUnavailable={(holiday) => !current?.dates || holiday !== remove} onToggle={(day) => {
@@ -238,50 +245,59 @@ function HolidayCalendarDialog({ api, date, today, factoryHoliday, saving, onCan
             return next;
           });
         }} />
-      {current?.error && <p className="error" role="alert">{current.error} <button type="button" disabled={saving}
-        onClick={() => { setLoaded(null); setAttempt((value) => value + 1); }}>Retry</button></p>}
-      {!current && <p role="status">Loading holidays…</p>}
-      <p className="holiday-confirm-date" aria-live="polite">{selected.size} {selected.size === 1 ? 'date' : 'dates'} selected</p>
-      {error && <p className="error" role="alert">{error}</p>}
+      {current?.error && <p className="error" role="alert">{translateMessage(current.error)} <button type="button" disabled={saving}
+        onClick={() => { setLoaded(null); setAttempt((value) => value + 1); }}>{tr('Retry')}</button></p>}
+      {!current && <p role="status">{tr('Loading holidays…')}</p>}
+      <p className="holiday-confirm-date" aria-live="polite">{selected.size} {lang === 'gu' ? 'તારીખ પસંદ' : (selected.size === 1 ? 'date selected' : 'dates selected')}</p>
+      {error && <p className="error" role="alert">{tr(error)}</p>}
     </div>
     <div className="actions dialog-footer">
-      <button type="button" disabled={saving} onClick={onCancel}>Cancel</button>
+      <button type="button" disabled={saving} onClick={onCancel}>{tr('Cancel')}</button>
       <button type="button" className="primary" disabled={saving || !selected.size || !current?.dates}
-        onClick={submit}>{saving ? 'Saving…' : action + (selected.size === 1 ? ' holiday' : ' holidays')}</button>
+        onClick={submit}>{saving ? tr('Saving…') : (lang === 'gu' ? (remove ? 'રજા દૂર કરો' : 'રજા સેટ કરો') : action + (selected.size === 1 ? ' holiday' : ' holidays'))}</button>
     </div>
   </TeamDialog>;
 }
 
 function AttendanceConfirmation({ prompt, date, saving, onCancel, onConfirm }) {
-  return <TeamDialog title="Confirm attendance" busy={saving} onDismiss={onCancel}>
+  const { tr, lang } = useLanguage();
+  return <TeamDialog title={tr('Confirm attendance')} busy={saving} onDismiss={onCancel}>
     <div className="dialog-body">
-      <p>{prompt.name ? (prompt.status ? 'Mark ' + prompt.name + ' as ' + statuses[prompt.status].label + '?' : 'Clear attendance for ' + prompt.name + '?')
-        : 'Mark all ' + prompt.total + ' team members as Present? This also updates any existing statuses for the selected date.'}</p>
+      <p>{lang === 'gu'
+        ? (prompt.name
+          ? (prompt.status ? `${prompt.name} ને ${tr(statuses[prompt.status].label)} તરીકે ચિહ્નિત કરવા?` : `${prompt.name} ની હાજરી સાફ કરવી?`)
+          : `તમામ ${prompt.total} ટીમ સભ્યોને હાજર ચિહ્નિત કરવા? આનાથી પસંદ કરેલ તારીખની હાલની સ્થિતિ પણ અપડેટ થશે.`)
+        : (prompt.name ? (prompt.status ? 'Mark ' + prompt.name + ' as ' + statuses[prompt.status].label + '?' : 'Clear attendance for ' + prompt.name + '?')
+          : 'Mark all ' + prompt.total + ' team members as Present? This also updates any existing statuses for the selected date.')}</p>
       <p className="muted">{fullDay.format(asDate(date))}</p>
     </div>
     <div className="actions dialog-footer">
-      <button type="button" autoFocus disabled={saving} onClick={onCancel}>Cancel</button>
-      <button type="button" className="primary" disabled={saving} onClick={onConfirm}>{saving ? 'Saving…' : 'OK'}</button>
+      <button type="button" autoFocus disabled={saving} onClick={onCancel}>{tr('Cancel')}</button>
+      <button type="button" className="primary" disabled={saving} onClick={onConfirm}>{saving ? tr('Saving…') : (lang === 'gu' ? 'બરાબર' : 'OK')}</button>
     </div>
   </TeamDialog>;
 }
 
 function TimingFields({ label, value, min, max, disabled, onChange }) {
+  const { tr, lang } = useLanguage();
   const [day, time] = value.split('T');
   const minDay = min.slice(0, 10);
   const maxDay = max.slice(0, 10);
   return <div className="attendance-timing-fields">
-    <ExpiryCalendar label={label + ' date'} value={day} min={minDay} max={maxDay} required disabled={disabled}
+    <ExpiryCalendar label={tr(label) + ' ' + tr('Date')} value={day} min={minDay} max={maxDay} required disabled={disabled}
       todayValue={todayInIndia()} onChange={(next) => onChange(next + 'T' + time)} />
-    <ShiftTimePicker label={label + ' time'} value={time} disabled={disabled}
+    <ShiftTimePicker label={tr(label) + ' ' + (lang === 'gu' ? 'સમય' : 'time')} value={time} disabled={disabled}
       onChange={(next) => onChange(day + 'T' + next)} />
   </div>;
 }
 
 function AttendanceTiming({ member, date, timing, api, onClose, onSaved }) {
+  const { tr, lang, translateMessage } = useLanguage();
   const nextDay = dateKey(new Date(asDate(date).getTime() + 86400000));
-  const [clockIn, setClockIn] = useState(timing?.clockIn ?? date + 'T' + member.shiftStart);
-  const [clockOut, setClockOut] = useState(timing?.clockOut ?? (member.shiftEnd < member.shiftStart ? nextDay : date) + 'T' + member.shiftEnd);
+  const shiftStart = member.shiftStart || '09:00';
+  const shiftEnd = member.shiftEnd || '18:00';
+  const [clockIn, setClockIn] = useState(timing?.clockIn ?? date + 'T' + shiftStart);
+  const [clockOut, setClockOut] = useState(timing?.clockOut ?? (shiftEnd < shiftStart ? nextDay : date) + 'T' + shiftEnd);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
@@ -304,25 +320,26 @@ function AttendanceTiming({ member, date, timing, api, onClose, onSaved }) {
     }
   }
 
-  return <TeamDialog title="Record shift timing" busy={saving} onDismiss={onClose}>
+  return <TeamDialog title={tr('Record shift timing')} busy={saving} onDismiss={onClose}>
     <form className="dialog-form" onSubmit={submit}>
       <div className="dialog-body">
-        <p><strong>{member.name}</strong><br />{member.shift}</p>
+        <p><strong>{member.name}</strong><br />{translateShiftLabel(lang, member.shift)}</p>
         <TimingFields label="Clock in" value={clockIn} min={date + 'T00:00'}
           max={nextDay + 'T23:59'} disabled={saving} onChange={setClockIn} />
         <TimingFields label="Clock out" value={clockOut} min={clockIn}
           max={nextDay + 'T23:59'} disabled={saving} onChange={setClockOut} />
-        {error && <p className="error" role="alert">{error}</p>}
+        {error && <p className="error" role="alert">{translateMessage(error)}</p>}
       </div>
       <div className="actions dialog-footer">
-        <button type="button" disabled={saving} onClick={onClose}>Cancel</button>
-        <button type="submit" className="primary" disabled={saving}>{saving ? 'Saving…' : 'Save timing'}</button>
+        <button type="button" disabled={saving} onClick={onClose}>{tr('Cancel')}</button>
+        <button type="submit" className="primary" disabled={saving}>{saving ? tr('Saving…') : (lang === 'gu' ? 'સમય સાચવો' : 'Save timing')}</button>
       </div>
     </form>
   </TeamDialog>;
 }
 
 export default function Attendance({ members, api }) {
+  const { tr, lang, translateMessage } = useLanguage();
   const today = todayInIndia();
   const [date, setDate] = useState(todayInIndia);
   const [records, setRecords] = useState(null);
@@ -459,7 +476,9 @@ export default function Attendance({ members, api }) {
       }
       return next;
     });
-    if (saved.length) setMessage(saved.length === 1 ? 'Attendance saved for 1 member.' : 'Attendance saved for ' + saved.length + ' members.');
+    if (saved.length) setMessage(lang === 'gu'
+      ? `${saved.length} સભ્યની હાજરી સાચવાઈ.`
+      : (saved.length === 1 ? 'Attendance saved for 1 member.' : 'Attendance saved for ' + saved.length + ' members.'));
     setPrompt(null);
     setSaving(false);
   }
@@ -488,7 +507,9 @@ export default function Attendance({ members, api }) {
     const count = dates.length - failed.length;
     if (count) {
       refreshHolidays((value) => value + 1);
-      setMessage((remove ? 'Factory holidays removed for ' : 'Factory holidays set for ') + count + (count === 1 ? ' date.' : ' dates.'));
+      setMessage(lang === 'gu'
+        ? `${count} તારીખ માટે ફેક્ટરી રજા ${remove ? 'દૂર થઈ' : 'સેટ થઈ'}.`
+        : (remove ? 'Factory holidays removed for ' : 'Factory holidays set for ') + count + (count === 1 ? ' date.' : ' dates.'));
     }
     if (!failed.length) setHolidayOpen(false);
     setSaving(false);
@@ -497,42 +518,42 @@ export default function Attendance({ members, api }) {
 
   return <section className="card attendance-panel">
     <header className="attendance-heading">
-      <div><h2>Daily attendance</h2><p>{fullDay.format(asDate(date))}{factoryHoliday && ' · Factory holiday'}</p></div>
+      <div><h2>{tr('Daily attendance')}</h2><p>{fullDay.format(asDate(date))}{factoryHoliday && ' · ' + tr('Factory holiday')}</p></div>
       <div className="actions attendance-heading-actions">
-      <div className="attendance-secondary-actions" role="group" aria-label="Attendance tools">
+      <div className="attendance-secondary-actions" role="group" aria-label={tr('Attendance tools')}>
       <button type="button" disabled={saving || !records} onClick={() => {
         setOpenMenu(null);
         setHolidayOpen(true);
-      }}>Factory holidays</button>
-      <IconActionButton action="history" label="Attendance edit history" disabled={saving} onClick={() => { setOpenMenu(null); setHistoryOpen(true); }} />
-      <button type="button" disabled={!members.length || saving} onClick={() => { setOpenMenu(null); setTeamReportOpen(true); }}>Monthly report</button>
+      }}>{tr('Factory holidays')}</button>
+      <IconActionButton action="history" label={tr('Attendance edit history')} disabled={saving} onClick={() => { setOpenMenu(null); setHistoryOpen(true); }} />
+      <button type="button" disabled={!members.length || saving} onClick={() => { setOpenMenu(null); setTeamReportOpen(true); }}>{tr('Monthly report')}</button>
       </div>
       <button className="primary" type="button"
         disabled={saving || !records || counts.present === members.length}
         onClick={() => {
           setOpenMenu(null);
           setPrompt({ total: members.length, ids: members.filter(({ id }) => records.get(id) !== 'present').map(({ id }) => id), status: 'present' });
-        }}>Mark All Present</button>
+        }}>{tr('Mark All Present')}</button>
       </div>
     </header>
     <div className="attendance-layout">
       <div className="attendance-staff">
         <div className="attendance-toolbar">
-          <div><h3>Team members</h3>{records && <p className="muted">{marked} of {members.length} marked</p>}</div>
-          <input type="search" aria-label="Search attendance members" placeholder="Search members" value={query}
+          <div><h3>{tr('Team members')}</h3>{records && <p className="muted">{lang === 'gu' ? `${marked} / ${members.length} નોંધાયેલ` : `${marked} of ${members.length} marked`}</p>}</div>
+          <input type="search" aria-label={tr('Search attendance members')} placeholder={tr('Search members')} value={query}
             onChange={(event) => { setQuery(event.target.value); setOpenMenu(null); }} />
         </div>
         {!records && (error
-          ? <div className="attendance-feedback"><p className="error" role="alert">{error}</p><button type="button" onClick={() => { setError(''); retry((value) => value + 1); }}>Retry</button></div>
-          : <p role="status">Loading attendance…</p>)}
+          ? <div className="attendance-feedback"><p className="error" role="alert">{translateMessage(error)}</p><button type="button" onClick={() => { setError(''); retry((value) => value + 1); }}>{tr('Retry')}</button></div>
+          : <p role="status">{tr('Loading attendance…')}</p>)}
         {records && <>
-          <ul className="attendance-summary" aria-label="Attendance summary">
-            {Object.entries(statuses).map(([status, { label }]) => <li key={status} data-status={status}><strong>{counts[status]}</strong> {label}</li>)}
-            <li><strong>{members.length - marked}</strong> Not marked</li>
+          <ul className="attendance-summary" aria-label={tr('Attendance summary')}>
+            {Object.entries(statuses).map(([status, { label }]) => <li key={status} data-status={status}><strong>{counts[status]}</strong> {tr(label)}</li>)}
+            <li><strong>{members.length - marked}</strong> {tr('Not marked')}</li>
           </ul>
           {message && <p className="attendance-saved" role="status">{message}</p>}
-          {error && <p className="error" role="alert">Some changes could not be saved. {error}</p>}
-          {reportError && <p className="error" role="alert">{reportError}</p>}
+          {error && <p className="error" role="alert">{translateMessage(error)}</p>}
+          {reportError && <p className="error" role="alert">{translateMessage(reportError)}</p>}
           {visible.length ? <ul className="attendance-list">
             {visible.map((member) => {
               const { id, name, shift } = member;
@@ -543,16 +564,16 @@ export default function Attendance({ members, api }) {
               return <li className="attendance-row" key={id}>
                 <div className="attendance-member">
                   <span className="avatar" aria-hidden="true">{name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase()}</span>
-                  <div><strong>{name}</strong><small>{shift}</small>
+                  <div><strong>{name}</strong><small>{translateShiftLabel(lang, shift)}</small>
                     {timing && <small>{timing.clockIn.slice(11)}–{timing.clockOut.slice(11)}
-                      {timing.clockOut.slice(0, 10) !== date && ' (next day)'}
-                      {' · '}{timing.lateMinutes} min late · {timing.overtimeMinutes} min overtime</small>}
+                      {timing.clockOut.slice(0, 10) !== date && (lang === 'gu' ? ' (બીજા દિવસે)' : ' (next day)')}
+                      {' · '}{timing.lateMinutes} {lang === 'gu' ? 'મિનિટ મોડું' : 'min late'} · {timing.overtimeMinutes} {lang === 'gu' ? 'મિનિટ ઓવરટાઇમ' : 'min overtime'}</small>}
                   </div>
                 </div>
-                <span className="attendance-status" data-status={status}>{statuses[status]?.label ?? 'Not marked'}</span>
+                <span className="attendance-status" data-status={status}>{tr(statuses[status]?.label ?? 'Not marked')}</span>
                 <button className="attendance-report" type="button" disabled={reportMember !== null || saving}
-                  title={reportMember === id ? 'Downloading…' : 'Download report'} aria-busy={reportMember === id}
-                  aria-label={'Download attendance report for ' + name + ' for ' + monthLabel.format(asDate(date))}
+                  title={reportMember === id ? (lang === 'gu' ? 'ડાઉનલોડ થઈ રહ્યું છે…' : 'Downloading…') : tr('Download')} aria-busy={reportMember === id}
+                  aria-label={tr('Download') + ' · ' + name}
                   onClick={() => downloadReport({ id, name })}>
                   <DownloadIcon />
                 </button>
@@ -561,38 +582,38 @@ export default function Attendance({ members, api }) {
                 }} onKeyDown={(event) => {
                   if (event.key === 'Escape') { setOpenMenu(null); event.currentTarget.firstElementChild.focus(); }
                 }}>
-                  <button type="button" className="attendance-more" aria-label={'Attendance options for ' + name}
+                  <button type="button" className="attendance-more" aria-label={tr('Actions') + ' · ' + name}
                     aria-expanded={openMenu === id} disabled={saving} onClick={() => setOpenMenu(openMenu === id ? null : id)}>⋯</button>
                   {openMenu === id && <div ref={attendanceOptions} className="attendance-options">
                     {worked && (timing ?
-                      <IconActionButton action="edit" label={'Edit shift timing for ' + name}
+                      <IconActionButton action="edit" label={tr('Record shift timing') + ' · ' + name}
                         onClick={() => { setOpenMenu(null); setTimingMember(member); }} /> :
-                      <button type="button" onClick={() => { setOpenMenu(null); setTimingMember(member); }}>Record shift timing</button>)}
-                    {[...Object.entries(statuses), ['', { code: '×', label: 'Clear status' }]].map(([value, option]) =>
+                      <button type="button" onClick={() => { setOpenMenu(null); setTimingMember(member); }}>{tr('Record shift timing')}</button>)}
+                    {[...Object.entries(statuses), ['', { code: '×', label: 'Clear' }]].map(([value, option]) =>
                       <button type="button" key={value} disabled={value === (savedStatus ?? '')} onClick={(event) => {
                         event.currentTarget.closest('.attendance-member-actions').firstElementChild.focus();
                         setOpenMenu(null);
                         setPrompt({ name, ids: [id], status: value });
-                      }}><strong>{option.code}</strong> {option.label}</button>)}
+                      }}><strong>{option.code}</strong> {tr(option.label)}</button>)}
                   </div>}
                 </div>
               </li>;
             })}
-          </ul> : <p className="muted">{members.length ? 'No matching members.' : 'Add a team member to start marking attendance.'}</p>}
+          </ul> : <p className="muted">{tr(members.length ? 'No matching members' : 'No team members yet')}</p>}
         </>}
       </div>
       <AttendanceCalendar date={date} today={today} holidays={holidayDates} onChange={selectDate} disabled={saving}>
-        <section className="upcoming-factory-holidays" aria-label="Upcoming factory holidays">
-          <h3>Upcoming factory holidays</h3>
-          {!upcomingHolidays ? <p className="muted">Loading holidays…</p>
-            : upcomingHolidays.error ? <p className="error">Could not load upcoming holidays. <button type="button"
-              onClick={() => refreshHolidays((value) => value + 1)}>Retry</button></p>
+        <section className="upcoming-factory-holidays" aria-label={tr('Upcoming factory holidays')}>
+          <h3>{tr('Upcoming factory holidays')}</h3>
+          {!upcomingHolidays ? <p className="muted">{tr('Loading holidays…')}</p>
+            : upcomingHolidays.error ? <p className="error">{tr('Could not load upcoming holidays.')} <button type="button"
+              onClick={() => refreshHolidays((value) => value + 1)}>{tr('Retry')}</button></p>
             : upcomingHolidays.dates.length ? <ul>{upcomingHolidays.dates.map((day) => <li key={day}>
               <button type="button" disabled={saving} onClick={() => selectDate(day)}>
                 <time dateTime={day}>{fullDay.format(asDate(day))}</time>
-                {day === today && <small>Today</small>}
+                {day === today && <small>{tr('Today')}</small>}
               </button>
-            </li>)}</ul> : <p className="muted">No factory holidays from today onward.</p>}
+            </li>)}</ul> : <p className="muted">{tr('No factory holidays from today onward.')}</p>}
         </section>
       </AttendanceCalendar>
     </div>

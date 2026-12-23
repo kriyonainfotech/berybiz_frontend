@@ -1,6 +1,7 @@
 ﻿import { useEffect, useId, useRef, useState } from 'react';
 
 import { formatMaterialDate } from './materialDate.js';
+import { useLanguage } from '../i18n/index.jsx';
 
 const monthLabel = new Intl.DateTimeFormat('en-IN', { month: 'long', year: 'numeric' });
 const shortMonth = new Intl.DateTimeFormat('en-IN', { month: 'short' });
@@ -12,6 +13,7 @@ function dateKey(date) {
 }
 
 export default function ExpiryCalendar({ value, onChange, disabled, label = 'Expiry date', min, max, required = false, todayValue, monthOnly = false }) {
+  const { tr } = useLanguage();
   const id = useId();
   const trigger = useRef(null);
   const panel = useRef(null);
@@ -60,15 +62,15 @@ export default function ExpiryCalendar({ value, onChange, disabled, label = 'Exp
       popoverTarget={id} aria-labelledby={id + '-label ' + id + '-value'}
       onClick={() => { if (!panel.current.matches(':popover-open')) setMonth(selected ?? today); }}>
       <span id={id + '-value'}>{selected ? (monthOnly ? monthLabel.format(selected) : formatMaterialDate(selected)) :
-        monthOnly ? 'Select month' : 'Select date'}</span>
+        tr(monthOnly ? 'Select month' : 'Select date')}</span>
       <span className="expiry-calendar-icon" aria-hidden="true" />
     </button>
     <div ref={panel} id={id} popover="auto" className="expiry-calendar-panel" role="group" aria-label={label + ' calendar'} onToggle={position}>
       <div className="expiry-calendar-header">
-        <button type="button" aria-label={monthOnly ? 'Previous year' : 'Previous month'} disabled={Boolean(min && periodKey(previousEnd) < min)}
+        <button type="button" aria-label={tr(monthOnly ? 'Previous year' : 'Previous month')} disabled={Boolean(min && periodKey(previousEnd) < min)}
           onClick={() => setMonth(new Date(year - (monthOnly ? 1 : 0), monthOnly ? 0 : monthIndex - 1, 1))}>&lsaquo;</button>
         <strong aria-live="polite">{monthOnly ? year : monthLabel.format(month)}</strong>
-        <button type="button" aria-label={monthOnly ? 'Next year' : 'Next month'} disabled={Boolean(max && periodKey(nextStart) > max)}
+        <button type="button" aria-label={tr(monthOnly ? 'Next year' : 'Next month')} disabled={Boolean(max && periodKey(nextStart) > max)}
           onClick={() => setMonth(nextStart)}>&rsaquo;</button>
       </div>
       {monthOnly ? <div className="expiry-calendar-days expiry-calendar-months">
@@ -79,7 +81,7 @@ export default function ExpiryCalendar({ value, onChange, disabled, label = 'Exp
             aria-current={key === periodKey(today) ? 'date' : undefined} onClick={() => pick(key)}>{shortMonth.format(date)}</button>;
         })}
       </div> : <div className="expiry-calendar-days">
-        {weekdays.map((day) => <span key={day} aria-hidden="true">{day}</span>)}
+        {weekdays.map((day) => <span key={day} aria-hidden="true">{tr(day)}</span>)}
         {Array.from({ length: offset }, (_, index) => <span key={'blank-' + index} />)}
         {Array.from({ length: totalDays }, (_, index) => {
           const date = new Date(year, monthIndex, index + 1);
@@ -90,8 +92,8 @@ export default function ExpiryCalendar({ value, onChange, disabled, label = 'Exp
         {Array.from({ length: 42 - offset - totalDays }, (_, index) => <span key={'end-' + index} />)}
       </div>}
       <div className="expiry-calendar-actions">
-        {!required && <button type="button" onClick={() => pick('')} disabled={!value}>Clear</button>}
-        <button type="button" disabled={!allowed(periodKey(today))} onClick={() => pick(periodKey(today))}>{monthOnly ? 'This month' : 'Today'}</button>
+        {!required && <button type="button" onClick={() => pick('')} disabled={!value}>{tr('Clear')}</button>}
+        <button type="button" disabled={!allowed(periodKey(today))} onClick={() => pick(periodKey(today))}>{tr(monthOnly ? 'This month' : 'Today')}</button>
       </div>
     </div>
   </div>;

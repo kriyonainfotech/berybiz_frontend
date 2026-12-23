@@ -1,3 +1,5 @@
+import { useLanguage } from '../i18n/index.jsx';
+
 function EditIcon() {
   return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 16-1 5 5-1L20 8l-4-4L4 16Zm9-9 4 4" /></svg>;
 }
@@ -43,14 +45,21 @@ export function IconActionButton({ action, label, type = 'button', primary = fal
     title={label} aria-label={label} {...props}><Icon /></button>;
 }
 
-export default function MaterialActions({ label, viewTitle = 'View', editTitle = 'Edit', deleteTitle = 'Delete', resetTitle = 'Reset password',
-  disabled, onView, onHistory, onReset, onDone, onEdit, onDelete }) {
+export default function MaterialActions({ label, viewTitle = 'View', downloadTitle = 'Download', editTitle = 'Edit', deleteTitle = 'Delete', resetTitle = 'Reset password',
+  disabled, onView, onDownload, onHistory, onReset, onDone, onEdit, onDelete }) {
+  const { tr } = useLanguage();
+  const vt = tr(viewTitle);
+  const dlt = tr(downloadTitle);
+  const et = tr(editTitle);
+  const dt = tr(deleteTitle);
+  const rt = tr(resetTitle);
   return <div className="material-icon-actions">
-    {onView && <IconActionButton action="view" title={viewTitle} label={viewTitle + ' · ' + label} disabled={disabled} onClick={onView} />}
-    {onHistory && <IconActionButton action="history" label={'Service history for ' + label} disabled={disabled} onClick={onHistory} />}
-    {onReset && <IconActionButton action="reset" title={resetTitle} label={resetTitle + ' for ' + label} disabled={disabled} onClick={onReset} />}
-    {onDone && <IconActionButton action="done" title="Mark done" label={'Mark done for ' + label} disabled={disabled} onClick={onDone} />}
-    {onEdit && <IconActionButton action="edit" label={editTitle + ' for ' + label} disabled={disabled} onClick={onEdit} />}
-    {onDelete && <IconActionButton action="delete" label={deleteTitle + ' ' + label} disabled={disabled} onClick={onDelete} />}
+    {onView && <IconActionButton action="view" title={vt} label={vt + ' · ' + label} disabled={disabled} onClick={onView} />}
+    {onDownload && <IconActionButton action="download" title={dlt} label={dlt + ' · ' + label} disabled={disabled} onClick={onDownload} />}
+    {onHistory && <IconActionButton action="history" label={tr('History') + ' · ' + label} disabled={disabled} onClick={onHistory} />}
+    {onReset && <IconActionButton action="reset" title={rt} label={rt + ' · ' + label} disabled={disabled} onClick={onReset} />}
+    {onDone && <IconActionButton action="done" title={tr('Mark done')} label={tr('Mark done') + ' · ' + label} disabled={disabled} onClick={onDone} />}
+    {onEdit && <IconActionButton action="edit" label={et + ' · ' + label} disabled={disabled} onClick={onEdit} />}
+    {onDelete && <IconActionButton action="delete" label={dt + ' · ' + label} disabled={disabled} onClick={onDelete} />}
   </div>;
 }

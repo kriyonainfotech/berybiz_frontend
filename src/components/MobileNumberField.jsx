@@ -1,15 +1,17 @@
 import { useState } from 'react';
+import { useLanguage } from '../i18n/index.jsx';
 
 export default function MobileNumberField({ value, onChange }) {
+  const { tr } = useLanguage();
   const [touched, setTouched] = useState(false);
   const [tooLong, setTooLong] = useState(false);
-  const number = value.replace(/[\s().-]/g, '');
+  const number = (value ?? '').replace(/[\s().-]/g, '');
   const valid = /^(?:0|\+91)?[6-9]\d{9}$/.test(number);
   const error = touched && !valid;
-  return <label className="purchase-mobile">Mobile number
+  return <label className="purchase-mobile">{tr('Mobile number')}
     <input required type="tel" inputMode="tel" autoComplete="off"
       pattern="(?:0|[+]91)?[6-9][0-9]{9}" aria-invalid={error || undefined}
-      title="Enter a valid 10-digit Indian mobile number. 0 or +91 prefixes are accepted."
+      title={tr('Enter a valid 10-digit Indian mobile number. 0 or +91 prefixes are accepted.')}
       value={number} onBlur={() => setTouched(Boolean(number))}
       onInvalid={() => setTouched(true)}
       onChange={(event) => {
@@ -19,7 +21,7 @@ export default function MobileNumberField({ value, onChange }) {
         setTooLong(exceedsLimit);
         if (!exceedsLimit && /^\+?\d*$/.test(next)) onChange(next);
       }} />
-    {tooLong ? <small className="purchase-mobile-error" role="status">Mobile number must have 10 digits. Extra digits were ignored.</small> :
-      error && <small className="purchase-mobile-error" role="alert">Enter a valid 10-digit Indian mobile number.</small>}
+    {tooLong ? <small className="purchase-mobile-error" role="status">{tr('Mobile number must have 10 digits. Extra digits were ignored.')}</small> :
+      error && <small className="purchase-mobile-error" role="alert">{tr('Enter a valid 10-digit Indian mobile number.')}</small>}
   </label>;
 }

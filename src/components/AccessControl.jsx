@@ -2,9 +2,11 @@ import { useEffect, useState } from 'react';
 import PageHeader from './PageHeader.jsx';
 import Dropdown from './Dropdown.jsx';
 import { readView, saveView } from '../viewStorage.js';
+import { useLanguage } from '../i18n/index.jsx';
 import './AccessControl.css';
 
 export default function AccessControl({ api, account, Dialog }) {
+  const { tr, lang, translateMessage } = useLanguage();
   const selectionKey = 'access-member:' + account;
   const [data, setData] = useState(null);
   const [memberId, setMemberId] = useState('');
@@ -52,7 +54,9 @@ export default function AccessControl({ api, account, Dialog }) {
     try {
       const updated = await api(memberPath + 'panel-access', 'PATCH', { panelEnabled: !member.panelEnabled });
       updateMember(updated);
-      setNotice('Panel login ' + (updated.panelEnabled ? 'enabled' : 'disabled') + ' for ' + updated.name + '.');
+      setNotice(lang === 'gu'
+        ? `${updated.name} માટે પેનલ લોગિન ${updated.panelEnabled ? 'સક્રિય' : 'નિષ્ક્રિય'} થયું.`
+        : 'Panel login ' + (updated.panelEnabled ? 'enabled' : 'disabled') + ' for ' + updated.name + '.');
     } catch (failure) {
       setError(failure.message);
     } finally {
@@ -88,29 +92,35 @@ export default function AccessControl({ api, account, Dialog }) {
         delete next[id];
         return next;
       });
-      setNotice(label + ' permissions saved for ' + member.name + '.');
+      setNotice(lang === 'gu'
+        ? `${member.name} માટે ${tr(label)} પરવાનગીઓ સાચવાઈ.`
+        : label + ' permissions saved for ' + member.name + '.');
     } catch (failure) {
-      setError('Could not save ' + label + ' permissions for ' + member.name + '. ' + failure.message);
+      setError(lang === 'gu'
+        ? `${member.name} માટે ${tr(label)} પરવાનગીઓ સાચવી શકાઈ નથી. ${translateMessage(failure.rawMessage ?? failure.message)}`
+        : 'Could not save ' + label + ' permissions for ' + member.name + '. ' + failure.message);
     } finally {
       setBusy(false);
     }
   }
 
   return <div className="access-workspace">
-    <PageHeader title="Access Control"  />
-    {nextMemberId !== null && <Dialog title="Discard unsaved permissions?" onDismiss={() => setNextMemberId(null)}>
-      <div className="dialog-body"><p>Discard unsaved permission changes for {member.name}?</p></div>
+    <PageHeader title={tr('Access Control')} />
+    {nextMemberId !== null && <Dialog title={tr('Discard unsaved permissions?')} onDismiss={() => setNextMemberId(null)}>
+      <div className="dialog-body"><p>{lang === 'gu'
+        ? `${member.name} માટે સાચવેલા ન હોય તેવા પરવાનગી ફેરફારો રદ કરવા છે?`
+        : `Discard unsaved permission changes for ${member.name}?`}</p></div>
       <footer className="dialog-footer">
-        <button type="button" onClick={() => setNextMemberId(null)}>Cancel</button>
-        <button type="button" className="danger" onClick={() => selectMember(nextMemberId)}>Discard changes</button>
+        <button type="button" onClick={() => setNextMemberId(null)}>{tr('Cancel')}</button>
+        <button type="button" className="danger" onClick={() => selectMember(nextMemberId)}>{tr('Discard changes')}</button>
       </footer>
     </Dialog>}
-    {error && <p className="error" role="alert">{error}</p>}
+    {error && <p className="error" role="alert">{translateMessage(error)}</p>}
     {notice && <p className="material-notice" role="status">{notice}</p>}
-    {!data && !error && <p role="status">Loading access settings...</p>}
+    {!data && !error && <p role="status">{tr('Loading access settings...')}</p>}
     {data && <div className="access-layout">
-      <section className="access-member-panel" aria-label="Member access">
-        <Dropdown label="Team member" value={memberId} placeholder={data.members.length ? 'Select a team member' : 'No team members available'}
+      <section className="access-member-panel" aria-label={tr('Member access')}>
+        <Dropdown label={tr('Team member')} value={memberId} placeholder={tr(data.members.length ? 'Select a team member' : 'No team members yet')}
           disabled={busy || !data.members.length}
           options={data.members.map((item) => ({ value: item.id, label: item.name }))}
           onChange={(id) => {
@@ -119,39 +129,43 @@ export default function AccessControl({ api, account, Dialog }) {
           }} />
         {member && <div className="access-login-panel">
           <div className="access-login-heading">
-            <strong>Panel login</strong>
-            <span className={'pill' + (member.panelEnabled ? ' enabled' : '')}>{member.panelEnabled ? 'Enabled' : 'Disabled'}</span>
+            <strong>{tr('Panel login')}</strong>
+            <span className={'pill' + (member.panelEnabled ? ' enabled' : '')}>{tr(member.panelEnabled ? 'Enabled' : 'Disabled')}</span>
           </div>
           <button type="button" className={member.panelEnabled ? 'danger' : 'primary'} disabled={busy}
             onClick={changeLogin}>
-            {member.panelEnabled ? 'Disable login' : 'Enable login'}
+            {lang === 'gu'
+              ? (member.panelEnabled ? 'લોગિન બંધ કરો' : 'લોગિન શરૂ કરો')
+              : (member.panelEnabled ? 'Disable login' : 'Enable login')}
           </button>
         </div>}
       </section>
       <section className="access-permissions-panel" aria-labelledby="access-permissions-title">
         <header className="access-permissions-heading">
-          <h2 id="access-permissions-title">{member ? 'Permissions for ' + member.name : 'Sidebar permissions'}</h2>
-          {data.members.length > 0 && <p>{member ? 'Choose the allowed actions and save each link separately.' : 'Select a team member to edit permissions for the links below.'}</p>}
+          <h2 id="access-permissions-title">{member ? (lang === 'gu' ? `${member.name} માટે પરવાનગીઓ` : 'Permissions for ' + member.name) : (lang === 'gu' ? 'સાઇડબાર પરવાનગીઓ' : 'Sidebar permissions')}</h2>
+          {data.members.length > 0 && <p>{lang === 'gu'
+            ? (member ? 'મંજૂર ક્રિયાઓ પસંદ કરો અને દરેક લિંક અલગથી સાચવો.' : 'નીચેની લિંક્સ માટે પરવાનગીઓ બદલવા ટીમ સભ્ય પસંદ કરો.')
+            : (member ? 'Choose the allowed actions and save each link separately.' : 'Select a team member to edit permissions for the links below.')}</p>}
         </header>
-        {!modules.length && <p className="muted">No assignable links.</p>}
+        {!modules.length && <p className="muted">{tr('No assignable links.')}</p>}
         <div className={'access-module-grid' + (member ? ' access-module-editing' : '')}>
         {modules.map((module) => <div className="permission-module" key={module.id}>
-          <h3>{module.label}</h3>
+          <h3>{tr(module.label)}</h3>
           {module.links.map((link) => <div className={'permission' + (draft[link.id] ? ' access-permission-changed' : '')} key={link.id}>
-            <strong>{link.label}</strong>
+            <strong>{tr(link.label)}</strong>
             {member && <>
             <div className="access-link-actions">
             {link.actions.map((action) => <label className="check" key={action}>
-              <input type="checkbox" disabled={busy} aria-label={link.label + ' ' + action}
+              <input type="checkbox" disabled={busy} aria-label={tr(link.label) + ' ' + action}
                 checked={(draft[link.id] ?? member.permissions?.[link.id] ?? []).includes(action)}
                 onChange={(event) => changePermission(link, action, event.target.checked)} />
-              {action}
+              {lang === 'gu' ? ({ view: 'જુઓ', create: 'ઉમેરો', edit: 'ફેરફાર', delete: 'કાઢી નાખો' }[action] ?? action) : action}
             </label>)}
             </div>
             {draft[link.id] && <div className="access-link-save">
-              <button type="button" className="primary" aria-label={'Save ' + link.label + ' permissions'}
+              <button type="button" className="primary" aria-label={tr('Save') + ' ' + tr(link.label)}
                 disabled={Boolean(busy) || !draft[link.id]} onClick={() => savePermissions(link)}>
-                {busy === link.id ? 'Saving...' : 'Save'}
+                {tr(busy === link.id ? 'Saving...' : 'Save')}
               </button>
             </div>}
             </>}

@@ -55,11 +55,12 @@
 }
 @media print {
   body:has(.sales-invoice-dialog[open]) { background: #fff; }
+  body:has(.sales-invoice-dialog[open]) :is(.sidebar, .topbar, .mobile-bar, .page-header, .team-views, .sales-bills-directory, .outlet-module > :not(.sales-invoice-dialog)) { display: none !important; }
   body:has(.sales-invoice-dialog[open]) * { visibility: hidden; }
   body:has(.sales-invoice-dialog[open]) .sales-invoice,
   body:has(.sales-invoice-dialog[open]) .sales-invoice * { visibility: visible; }
-  .sales-invoice-dialog.team-dialog[open] { position: absolute; inset: 0; margin: 0; width: 100%; max-width: none; max-height: none; border: 0; box-shadow: none; overflow: visible; }
-  .sales-invoice-dialog::backdrop, .sales-invoice-dialog > :is(header, footer) { display: none; }
+  .sales-invoice-dialog.team-dialog[open] { display: block !important; position: static; margin: 0; width: 100%; max-width: none; max-height: none; border: 0; box-shadow: none; overflow: visible; }
+  .sales-invoice-dialog::backdrop, .sales-invoice-dialog > :is(header, footer) { display: none !important; }
   .sales-invoice-dialog .dialog-body { padding: 0; overflow: visible; }
   .sales-invoice-dialog .material-table-wrap { overflow: visible; }
   .sales-invoice-dialog .material-table { display: table; font-size: 10pt; width: 100%; }

@@ -3,29 +3,30 @@ import { useEffect, useState } from 'react';
 import ExpiryCalendar from './ExpiryCalendar.jsx';
 import Dropdown from './Dropdown.jsx';
 import { downloadPdf, tableReportPdf } from './attendancePdf.js';
+import { trStatic, useLanguage } from '../i18n/index.jsx';
 import './Payroll.css';
 
 const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' });
 const date = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Kolkata' });
-const money = (paise) => paise == null ? 'Unset' : currency.format(paise / 100);
+const money = (paise) => paise == null ? trStatic('Unset') : currency.format(paise / 100);
 const paise = (value) => Math.round(Number(value) * 100);
 
-function payrollDetails(row) {
+function payrollDetails(row, tr = trStatic) {
   return [
-    ['Salary basis', row.basis], ['Salary rate', money(row.rate)],
-    ['Present days', row.present], ['Half days', row.halfDays], ['Paid holidays', row.paidHolidays],
-    ['Absent days', row.absent], ['Leave days', row.leave], ['Unmarked days', row.unmarked],
-    ['Payable days', row.payableDays], ['Late minutes', row.lateMinutes],
-    ['Overtime minutes', row.overtimeMinutes], ['Overtime hourly rate', money(row.overtimeRate)],
-    ['Base salary', money(row.base)], ['Overtime pay', money(row.overtime)],
-    ['Advances already received', money(row.advances)], ['Other deductions', money(row.deductions)],
-    ['Net salary', money(row.net)],
+    [tr('Salary basis'), tr(row.basis)], [tr('Salary rate'), money(row.rate)],
+    [tr('Present days'), row.present], [tr('Half days'), row.halfDays], [tr('Paid holidays'), row.paidHolidays],
+    [tr('Absent days'), row.absent], [tr('Leave days'), row.leave], [tr('Unmarked days'), row.unmarked],
+    [tr('Payable days'), row.payableDays], [tr('Late minutes'), row.lateMinutes],
+    [tr('Overtime minutes'), row.overtimeMinutes], [tr('Overtime hourly rate'), money(row.overtimeRate)],
+    [tr('Base salary'), money(row.base)], [tr('Overtime pay'), money(row.overtime)],
+    [tr('Advances already received'), money(row.advances)], [tr('Other deductions'), money(row.deductions)],
+    [tr('Net salary'), money(row.net)],
   ];
 }
 
 function payslip(row) {
-  const rows = [...payrollDetails(row), ['Payment date', row.day], ['Payment account', row.accountName ?? 'No payment due']];
-  const pdf = tableReportPdf('Bery Biz Payslip', row.name + ' / ' + row.month, ['Description', 'Value'], rows, [550, 520]);
+  const rows = [...payrollDetails(row, trStatic), [trStatic('Payment date'), row.day], [trStatic('Payment account'), row.accountName ?? trStatic('No payment due')]];
+  const pdf = tableReportPdf(trStatic('Bery Biz Payslip'), row.name + ' / ' + row.month, [trStatic('Description'), trStatic('Value')], rows, [550, 520]);
   downloadPdf(pdf, 'payslip-' + row.month + '-' + row.memberId + '.pdf');
 }
 
@@ -34,6 +35,7 @@ const attendanceLabels = {
 };
 
 function PayrollHistory({ api, Dialog, month: initialMonth, row, initialTab, onClose }) {
+  const { tr, lang, translateMessage } = useLanguage();
   const [month, setMonth] = useState(initialMonth);
   const [tab, setTab] = useState(initialTab);
   const [history, setHistory] = useState(null);
@@ -58,60 +60,63 @@ function PayrollHistory({ api, Dialog, month: initialMonth, row, initialTab, onC
   const visibleAdvances = advances.filter((entry) => inRange(entry.day));
   const entries = tab === 'attendance' ? (days ?? []).filter((row) =>
     inRange(row.day) && (!status || (row.status ?? 'unmarked') === status)).map(({ day, status, timing }) => ({
-    id: day, cells: [day, attendanceLabels[status] ?? 'Unmarked', timing?.clockIn?.replace('T', ' ') ?? '-',
-      timing?.clockOut?.replace('T', ' ') ?? '-', timing ? timing.lateMinutes + ' min' : '-',
-      timing ? timing.overtimeMinutes + ' min' : '-'],
+    id: day, cells: [day, tr(attendanceLabels[status] ?? 'Unmarked'), timing?.clockIn?.replace('T', ' ') ?? '-',
+      timing?.clockOut?.replace('T', ' ') ?? '-', timing ? timing.lateMinutes + (lang === 'gu' ? ' મિનિટ' : ' min') : '-',
+      timing ? timing.overtimeMinutes + (lang === 'gu' ? ' મિનિટ' : ' min') : '-'],
   })) : visibleAdvances.sort((a, b) => b.day.localeCompare(a.day)).map((entry) => ({
     id: entry.id, cells: [entry.day, entry.accountName, money(entry.amount)],
   }));
 
-  return <Dialog title={'Payroll history / ' + row.name} className="outlet-dialog payroll-history-dialog" onDismiss={onClose}>
+  return <Dialog title={tr('History') + ' / ' + row.name} className="outlet-dialog payroll-history-dialog" onDismiss={onClose}>
     <div className="dialog-body">
-      <nav className="team-views" aria-label="Payroll history views">
-        <button type="button" aria-pressed={tab === 'attendance'} onClick={() => setTab('attendance')}>Attendance</button>
-        <button type="button" aria-pressed={tab === 'advances'} onClick={() => setTab('advances')}>Advances ({advances.length})</button>
+      <nav className="team-views" aria-label={tr('Payroll history views')}>
+        <button type="button" aria-pressed={tab === 'attendance'} onClick={() => setTab('attendance')}>{tr('Attendance')}</button>
+        <button type="button" aria-pressed={tab === 'advances'} onClick={() => setTab('advances')}>{tr('Advances')} ({advances.length})</button>
       </nav>
       <div className="payroll-history-filters">
-        <ExpiryCalendar label="Month" monthOnly min="1000-01" max={date.format(new Date()).slice(0, 7)}
+        <ExpiryCalendar label={tr('Month')} monthOnly min="1000-01" max={date.format(new Date()).slice(0, 7)}
           todayValue={date.format(new Date())} value={month} required onChange={(value) => {
             if (value === month) return;
             setHistory(null); setError(''); setFrom(''); setTo('');
             setMonth(value);
           }} />
-        <ExpiryCalendar label="From" min={tab === 'attendance' ? month + '-01' : undefined}
+        <ExpiryCalendar label={tr('From')} min={tab === 'attendance' ? month + '-01' : undefined}
           max={to || undefined} value={from} onChange={setFrom} />
-        <ExpiryCalendar label="To" min={from || (tab === 'attendance' ? month + '-01' : undefined)}
+        <ExpiryCalendar label={tr('To')} min={from || (tab === 'attendance' ? month + '-01' : undefined)}
           value={to} onChange={setTo} />
-        {tab === 'attendance' && <Dropdown label="Attendance status" value={status} onChange={setStatus}
-          options={[{ value: '', label: 'All statuses' }, ...Object.entries(attendanceLabels).map(([value, label]) => ({ value, label })),
-            { value: 'unmarked', label: 'Unmarked' }]} />}
+        {tab === 'attendance' && <Dropdown label={tr('Attendance status')} value={status} onChange={setStatus}
+          options={[{ value: '', label: lang === 'gu' ? 'બધી સ્થિતિ' : 'All statuses' }, ...Object.entries(attendanceLabels).map(([value, label]) => ({ value, label: tr(label) })),
+            { value: 'unmarked', label: tr('Unmarked') }]} />}
         {(from || to || (tab === 'attendance' && status)) && <button type="button" onClick={() => {
           setFrom(''); setTo('');
           if (tab === 'attendance') setStatus('');
-        }}>Clear filters</button>}
+        }}>{tr('Clear filters')}</button>}
       </div>
-      {tab === 'advances' && history && <p>{from || to ? 'Filtered total' : 'Total advances'}{' '}
+      {tab === 'advances' && history && <p>{lang === 'gu' ? (from || to ? 'ફિલ્ટર કરેલ કુલ' : 'કુલ એડવાન્સ') : (from || to ? 'Filtered total' : 'Total advances')}{' '}
         <strong>{money(visibleAdvances.reduce((sum, entry) => sum + entry.amount, 0))}</strong></p>}
-      {error && <p className="error" role="alert">{error}</p>}
-      {!history && !error && <p role="status">Loading history...</p>}
+      {error && <p className="error" role="alert">{translateMessage(error)}</p>}
+      {!history && !error && <p role="status">{tr('Loading history...')}</p>}
       {entries.length > 0 && <div className="material-table-wrap">
         <table className="material-table" role="table">
           <thead role="rowgroup"><tr role="row">{headers.map((label) =>
-            <th key={label} role="columnheader" scope="col">{label}</th>)}</tr></thead>
+            <th key={label} role="columnheader" scope="col">{tr(label)}</th>)}</tr></thead>
           <tbody role="rowgroup">{entries.map(({ id, cells }) => <tr role="row" key={id}>
-            {cells.map((cell, index) => <td key={headers[index]} role="cell" data-label={headers[index]}>{cell}</td>)}
+            {cells.map((cell, index) => <td key={headers[index]} role="cell" data-label={tr(headers[index])}>{cell}</td>)}
           </tr>)}</tbody>
         </table>
       </div>}
       {!entries.length && history && <p>
-        {tab === 'advances' && !advances.length ? 'No advances recorded for this month.' : 'No entries match these filters.'}
+        {lang === 'gu'
+          ? (tab === 'advances' && !advances.length ? 'આ મહિના માટે કોઈ એડવાન્સ નોંધાયેલ નથી.' : 'આ ફિલ્ટર્સ સાથે મેળ ખાતી કોઈ એન્ટ્રી નથી.')
+          : (tab === 'advances' && !advances.length ? 'No advances recorded for this month.' : 'No entries match these filters.')}
       </p>}
     </div>
-    <footer className="dialog-footer actions"><button type="button" onClick={onClose}>Close</button></footer>
+    <footer className="dialog-footer actions"><button type="button" onClick={onClose}>{tr('Close')}</button></footer>
   </Dialog>;
 }
 
 export default function Payroll({ api, Dialog, onSetupSaved }) {
+  const { tr, lang, translateMessage } = useLanguage();
   const [month, setMonth] = useState(() => date.format(new Date()).slice(0, 7));
   const [data, setData] = useState(null);
   const [editor, setEditor] = useState(null);
@@ -186,75 +191,75 @@ export default function Payroll({ api, Dialog, onSetupSaved }) {
     }
   }
 
-  return <section className="payroll-panel" aria-label="Payroll">
+  return <section className="payroll-panel" aria-label={tr('Payroll')}>
     <div className="payroll-header">
-      <ExpiryCalendar label="Payroll month" monthOnly min="1000-01" max={date.format(new Date()).slice(0, 7)}
+      <ExpiryCalendar label={tr('Payroll month')} monthOnly min="1000-01" max={date.format(new Date()).slice(0, 7)}
         todayValue={date.format(new Date())} value={month} required disabled={busy} onChange={(value) => {
           if (value === month) return;
           setData(null);
           setError('');
           setMonth(value);
         }} />
-      <button type="button" disabled={busy} onClick={refresh}>Refresh</button>
+      <button type="button" disabled={busy} onClick={refresh}>{tr('Refresh')}</button>
     </div>
-    {error && <p className="error" role="alert">{error}</p>}
-    {!data && !error && <p role="status">Loading payroll...</p>}
+    {error && <p className="error" role="alert">{translateMessage(error)}</p>}
+    {!data && !error && <p role="status">{tr('Loading payroll...')}</p>}
     {data && <div className="material-table-wrap">
       <table className="material-table payroll-table" role="table">
         <thead role="rowgroup"><tr role="row">{['Member', 'Salary rate', 'Payable days', 'Overtime', 'Advances', 'Net salary', 'Actions'].map(
-          (label) => <th key={label} scope="col" role="columnheader">{label}</th>)}</tr></thead>
+          (label) => <th key={label} scope="col" role="columnheader">{tr(label)}</th>)}</tr></thead>
         <tbody role="rowgroup">{data.rows.map((row) => <tr key={row.memberId} role="row">
-          <td role="cell" data-label="Member">{row.name}{row.paidAt && <small className="flavour-row-meta">Finalized</small>}</td>
-          <td role="cell" data-label="Salary rate">{money(row.rate)}{row.rate != null && ' / ' + row.basis.toLowerCase()}</td>
-          <td role="cell" data-label="Payable days">{row.payableDays ?? '-'}</td>
-          <td role="cell" data-label="Overtime">{row.overtimeMinutes == null ? '-' : row.overtimeMinutes + ' min'}</td>
-          <td role="cell" data-label="Advances">{row.advanceEntries?.length ?
-            <button type="button" aria-label={'View advances for ' + row.name} onClick={() => setHistory({ row, tab: 'advances' })}>
+          <td role="cell" data-label={tr('Member')}>{row.name}{row.paidAt && <small className="flavour-row-meta">{tr('Finalized')}</small>}</td>
+          <td role="cell" data-label={tr('Salary rate')}>{money(row.rate)}{row.rate != null && ' / ' + tr(row.basis)}</td>
+          <td role="cell" data-label={tr('Payable days')}>{row.payableDays ?? '-'}</td>
+          <td role="cell" data-label={tr('Overtime')}>{row.overtimeMinutes == null ? '-' : row.overtimeMinutes + (lang === 'gu' ? ' મિનિટ' : ' min')}</td>
+          <td role="cell" data-label={tr('Advances')}>{row.advanceEntries?.length ?
+            <button type="button" aria-label={tr('Advances') + ' · ' + row.name} onClick={() => setHistory({ row, tab: 'advances' })}>
               {money(row.recordedAdvance)} ({row.advanceEntries.length})
             </button> : money(0)}</td>
-          <td role="cell" data-label="Net salary">{money(row.net)}
-            {!row.paidAt && row.net != null && <small className="flavour-row-meta">Before other adjustments</small>}</td>
-          <td role="cell" data-label="Actions"><div className="actions payroll-actions">
-            <IconActionButton action="history" title="History" label={'History for ' + row.name}
+          <td role="cell" data-label={tr('Net salary')}>{money(row.net)}
+            {!row.paidAt && row.net != null && <small className="flavour-row-meta">{tr('Before other adjustments')}</small>}</td>
+          <td role="cell" data-label={tr('Actions')}><div className="actions payroll-actions">
+            <IconActionButton action="history" title={tr('History')} label={tr('History') + ' · ' + row.name}
               onClick={() => setHistory({ row, tab: 'attendance' })} />
-            {row.setup && <IconActionButton action="edit" title="Salary setup" label={'Salary setup for ' + row.name}
+            {row.setup && <IconActionButton action="edit" title={tr('Salary setup')} label={tr('Salary setup') + ' · ' + row.name}
               onClick={() => open('setup', row)} />}
-            {!row.paidAt && row.setup && <IconActionButton action="advance" title="Record advance" label={'Record advance for ' + row.name}
+            {!row.paidAt && row.setup && <IconActionButton action="advance" title={tr('Record advance')} label={tr('Record advance') + ' · ' + row.name}
               onClick={() => open('advance', row)} />}
-            {row.paidAt ? <IconActionButton action="download" title="Download payslip" label={'Download payslip for ' + row.name}
+            {row.paidAt ? <IconActionButton action="download" title={tr('Download payslip')} label={tr('Download payslip') + ' · ' + row.name}
               onClick={() => payslip(row)} /> :
-              row.setup && <IconActionButton action="report" title="Review payroll" label={'Review payroll for ' + row.name}
+              row.setup && <IconActionButton action="report" title={tr('Review payroll')} label={tr('Review payroll') + ' · ' + row.name}
                 disabled={row.rate == null} onClick={() => open('review', row)} />}
           </div></td>
         </tr>)}</tbody>
       </table>
-      {!data.rows.length && <p>No team members or payroll payments for this month.</p>}
+      {!data.rows.length && <p>{tr('No team members or payroll payments for this month.')}</p>}
     </div>}
     {history && <PayrollHistory api={api} Dialog={Dialog} month={month} row={history.row}
       initialTab={history.tab} onClose={() => setHistory(null)} />}
-    {editor && <Dialog title={({
-      setup: 'Salary setup', advance: 'Record salary advance', review: 'Review payroll',
+    {editor && <Dialog title={tr({
+      setup: 'Salary setup', advance: 'Record advance', review: 'Review payroll',
     }[editor.kind]) + ' / ' + editor.row.name}
       className="outlet-dialog payroll-dialog" busy={busy} onDismiss={() => setEditor(null)}>
       <form onSubmit={submit}>
         <fieldset className="dialog-body outlet-fields" disabled={busy}>
           {editor.kind === 'setup' ? <>
-            <Dropdown label="Salary basis" value={editor.basis} disabled={busy}
-              options={['Monthly', 'Daily'].map((value) => ({ value, label: value }))}
+            <Dropdown label={tr('Salary basis')} value={editor.basis} disabled={busy}
+              options={['Monthly', 'Daily'].map((value) => ({ value, label: tr(value) }))}
               onChange={(basis) => setEditor({ ...editor, basis })} />
-            <label>{editor.basis} salary in rupees
+            <label>{lang === 'gu' ? `${tr(editor.basis)} પગાર (રૂપિયામાં)` : `${editor.basis} salary in rupees`}
               <input key={editor.basis} name="rate" type="number" min="0" max="99999999.99" step=".01" required
                 defaultValue={editor.basis === editor.row.setup.basis && editor.row.setup.rate != null ? editor.row.setup.rate / 100 : ''} />
             </label>
-            <label>Overtime pay in rupees per hour<input name="overtimeRate" type="number" min="0" max="99999999.99" step=".01"
+            <label>{tr('Overtime pay in rupees per hour')}<input name="overtimeRate" type="number" min="0" max="99999999.99" step=".01"
               defaultValue={editor.row.setup.overtimeRate / 100} required /></label>
           </> : editor.kind === 'advance' ? <>
-            <p>This advance will be deducted from {month} payroll.</p>
-            <label>Advance amount (INR)<input name="amount" type="number" min=".01" max="99999999.99" step=".01" required /></label>
-            <ExpiryCalendar label="Advance date" max={monthEnd < data.today ? monthEnd : data.today}
+            <p>{lang === 'gu' ? `આ એડવાન્સ ${month} ના પગારપત્રકમાંથી કાપવામાં આવશે.` : `This advance will be deducted from ${month} payroll.`}</p>
+            <label>{tr('Advance amount (INR)')}<input name="amount" type="number" min=".01" max="99999999.99" step=".01" required /></label>
+            <ExpiryCalendar label={tr('Advance date')} max={monthEnd < data.today ? monthEnd : data.today}
               value={day} todayValue={data.today} required disabled={busy}
               onChange={(value) => { setDay(value); setAccount(''); }} />
-            <Dropdown label="Payment account" value={account} onChange={setAccount} disabled={busy}
+            <Dropdown label={tr('Payment account')} value={account} onChange={setAccount} disabled={busy}
               options={data.accounts.filter((item) => !item.openingDate || item.openingDate <= day)
                 .map(({ id, name }) => ({ value: id, label: name }))} />
             {(editor.row.advanceEntries ?? []).length > 0 && <dl className="payroll-breakdown">
@@ -263,36 +268,38 @@ export default function Payroll({ api, Dialog, onSetupSaved }) {
               </div>)}
             </dl>}
           </> : <>
-            <p>{month}. Monthly pay is prorated by calendar days. Present counts as one day and Half day as half. Factory holidays count as paid for monthly staff.</p>
-            <p>Absent, leave and unmarked days are unpaid. Late minutes are shown without an automatic deduction.</p>
+            <p>{lang === 'gu'
+              ? `${month}. માસિક પગાર કેલેન્ડર દિવસો મુજબ ગણાય છે. હાજર = 1 દિવસ, અડધો દિવસ = 0.5 દિવસ. ફેક્ટરી રજાઓ માસિક સ્ટાફ માટે ચુકવેલ ગણાય છે.`
+              : `${month}. Monthly pay is prorated by calendar days. Present counts as one day and Half day as half. Factory holidays count as paid for monthly staff.`}</p>
+            <p>{tr('Absent, leave and unmarked days are unpaid. Late minutes are shown without an automatic deduction.')}</p>
             <div className="payroll-fields">
-              <label>Other advance already received (INR)<input name="advances" type="number" min="0" max="99999999.99"
+              <label>{tr('Other advance already received (INR)')}<input name="advances" type="number" min="0" max="99999999.99"
                 step=".01" defaultValue="0" required readOnly={Boolean(preview)} /></label>
-              <label>Other deductions (INR)<input name="deductions" type="number" min="0" max="99999999.99"
+              <label>{tr('Other deductions (INR)')}<input name="deductions" type="number" min="0" max="99999999.99"
                 step=".01" defaultValue="0" required readOnly={Boolean(preview)} /></label>
             </div>
-            <p>Recorded advances included automatically: <strong>{money(preview?.recordedAdvance ?? editor.row.recordedAdvance ?? 0)}</strong>.</p>
+            <p>{tr('Recorded advances included automatically:')} <strong>{money(preview?.recordedAdvance ?? editor.row.recordedAdvance ?? 0)}</strong>.</p>
             <dl className="payroll-breakdown">
-              {payrollDetails(preview ?? editor.row).slice(2).map(([label, value]) =>
+              {payrollDetails(preview ?? editor.row, tr).slice(2).map(([label, value]) =>
                 <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
             </dl>
             {preview && <>
-              <ExpiryCalendar label="Payment date" min={month + '-01'} max={data.today} value={day}
+              <ExpiryCalendar label={tr('Payment date')} min={month + '-01'} max={data.today} value={day}
                 todayValue={data.today} required disabled={busy}
                 onChange={(value) => { setDay(value); setAccount(''); }} />
-              {preview.net > 0 && <Dropdown label="Payment account" value={account} onChange={setAccount} disabled={busy}
+              {preview.net > 0 && <Dropdown label={tr('Payment account')} value={account} onChange={setAccount} disabled={busy}
                 options={data.accounts.filter((item) => !item.openingDate || item.openingDate <= day)
                   .map(({ id, name }) => ({ value: id, label: name }))} />}
-              <p>Finalize after reviewing attendance. This saves the payslip and records the net salary in Accounts.</p>
+              <p>{tr('Finalize after reviewing attendance. This saves the payslip and records the net salary in Accounts.')}</p>
             </>}
           </>}
-          {formError && <p className="error" role="alert">{formError}</p>}
+          {formError && <p className="error" role="alert">{translateMessage(formError)}</p>}
         </fieldset>
         <footer className="dialog-footer actions">
-          <button type="button" disabled={busy} onClick={() => setEditor(null)}>Cancel</button>
-          {preview && <IconActionButton action="edit" label="Edit payroll adjustments" disabled={busy} onClick={() => setPreview(null)} />}
+          <button type="button" disabled={busy} onClick={() => setEditor(null)}>{tr('Cancel')}</button>
+          {preview && <IconActionButton action="edit" label={tr('Edit payroll adjustments')} disabled={busy} onClick={() => setPreview(null)} />}
           <button type="submit" className="primary" disabled={busy || ((editor.kind === 'advance' || preview?.net > 0) && !account)}>
-            {busy ? 'Working...' : editor.kind === 'setup' ? 'Save setup' : editor.kind === 'advance' ? 'Save advance' : preview ? 'Finalize payroll' : 'Calculate salary'}
+            {busy ? (lang === 'gu' ? 'કામ ચાલુ છે...' : 'Working...') : editor.kind === 'setup' ? tr('Save setup') : editor.kind === 'advance' ? tr('Save advance') : preview ? tr('Finalize payroll') : (lang === 'gu' ? 'પગાર ગણો' : 'Calculate salary')}
           </button>
         </footer>
       </form>

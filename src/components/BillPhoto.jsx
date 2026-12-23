@@ -1,11 +1,13 @@
 import { IconActionButton } from './MaterialActions.jsx';
-﻿import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useLanguage } from '../i18n/index.jsx';
 
 const photoTypes = ['image/jpeg', 'image/png', 'image/webp'];
 const photoAccept = [...photoTypes, '.jpg', '.jpeg', '.png', '.webp'].join(',');
 const maxBytes = 2 * 1024 * 1024;
 
 export default function BillPhoto({ file, onChange, disabled }) {
+  const { tr } = useLanguage();
   const video = useRef(null);
   const upload = useRef(null);
   const [cameraOpen, setCameraOpen] = useState(false);
@@ -74,13 +76,13 @@ export default function BillPhoto({ file, onChange, disabled }) {
     setError('');
   }
 
-  return <section className="material-bill" aria-label="Bill photo">
+  return <section className="material-bill" aria-label={tr('Bill photo')}>
     <div className="material-bill-heading">
-      <strong>Bill photo</strong>
-      <small>Optional · JPEG, PNG or WebP · Up to 2 MB</small>
+      <strong>{tr('Bill photo')}</strong>
+      <small>{tr('Optional · JPEG, PNG or WebP · Up to 2 MB')}</small>
     </div>
     <div className="material-bill-tools">
-      <input ref={upload} aria-label="Upload bill photo" type="file" accept={photoAccept} disabled={disabled} onChange={(event) => {
+      <input ref={upload} aria-label={tr('Upload bill photo')} type="file" accept={photoAccept} disabled={disabled} onChange={(event) => {
         const selected = event.target.files[0];
         if (!selected) return;
         if (selected.size > maxBytes || !photoTypes.includes(selected.type)) {
@@ -92,23 +94,23 @@ export default function BillPhoto({ file, onChange, disabled }) {
         setCameraOpen(false);
         onChange(selected);
       }} />
-      {!cameraOpen && <button type="button" disabled={disabled} onClick={openCamera}>{file ? 'Retake photo' : 'Take photo'}</button>}
+      {!cameraOpen && <button type="button" disabled={disabled} onClick={openCamera}>{tr(file ? 'Retake photo' : 'Take photo')}</button>}
     </div>
     {cameraOpen && <div className="material-camera">
-      <video ref={video} autoPlay playsInline muted onPlaying={() => setReady(true)} aria-label="Live bill camera preview" />
+      <video ref={video} autoPlay playsInline muted onPlaying={() => setReady(true)} aria-label={tr('Live bill camera preview')} />
       <div className="actions">
-        <button type="button" disabled={disabled} onClick={() => setCameraOpen(false)}>Close camera</button>
-        <button type="button" className="primary" disabled={disabled || !ready} onClick={capture}>Capture photo</button>
+        <button type="button" disabled={disabled} onClick={() => setCameraOpen(false)}>{tr('Close camera')}</button>
+        <button type="button" className="primary" disabled={disabled || !ready} onClick={capture}>{tr('Capture photo')}</button>
       </div>
     </div>}
     {!cameraOpen && preview && <div className="material-camera">
-      <img src={preview} alt="Bill photo preview" />
-      <IconActionButton action="delete" label="Remove photo" disabled={disabled} onClick={() => {
+      <img src={preview} alt={tr('Bill photo preview')} />
+      <IconActionButton action="delete" label={tr('Remove photo')} disabled={disabled} onClick={() => {
         upload.current.value = '';
         setError('');
         onChange(null);
       }} />
     </div>}
-    {error && <p className="error" role="alert">{error}</p>}
+    {error && <p className="error" role="alert">{tr(error)}</p>}
   </section>;
 }

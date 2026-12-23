@@ -4,21 +4,23 @@ import Dropdown from './Dropdown.jsx';
 import './Samples.css';
 import PageHeader from './PageHeader.jsx';
 import { formatMaterialDate } from './materialDate.js';
+import { useLanguage } from '../i18n/index.jsx';
 
 const money = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' });
 const amount = (paise) => money.format(paise / 100);
-const sampleQuantity = ({ quantity, unit }) => quantity + ' ' +
-  (unit === 'Carton' ? (quantity === 1 ? 'carton' : 'cartons') : (quantity === 1 ? 'bottle' : 'bottles'));
+const sampleQuantity = ({ quantity, unit }, tr) => quantity + ' ' +
+  tr(unit === 'Carton' ? (quantity === 1 ? 'carton' : 'cartons') : (quantity === 1 ? 'bottle' : 'bottles'));
 
-function stockLabel({ bottles, packSize }) {
-  if (!packSize) return bottles + ' bottles';
+function stockLabel({ bottles, packSize }, tr) {
+  if (!packSize) return bottles + ' ' + tr('bottles');
   const boxes = Math.floor(bottles / packSize);
   const loose = bottles % packSize;
-  return bottles + ' bottles / ' + boxes + ' full ' + (boxes === 1 ? 'carton' : 'cartons') +
-    (loose ? ' + ' + loose + ' loose' : '');
+  return bottles + ' ' + tr('bottles') + ' / ' + boxes + ' ' + tr(boxes === 1 ? 'full carton' : 'full cartons') +
+    (loose ? ' + ' + loose + ' ' + tr('loose') : '');
 }
 
 export default function Samples({ api, Dialog, canCreate, navigation }) {
+  const { tr, translateMessage } = useLanguage();
   const [data, setData] = useState(null);
   const [recipient, setRecipient] = useState('');
   const [editor, setEditor] = useState(null);
@@ -46,7 +48,7 @@ export default function Samples({ api, Dialog, canCreate, navigation }) {
       try {
         setData(await api('samples'));
       } catch (failure) {
-        setError('Sample recorded. Could not refresh history. ' + failure.message);
+        setError(tr('Sample recorded. Could not refresh history.') + ' ' + translateMessage(failure.message));
       }
     } catch (failure) {
       setFormError(failure.message);
@@ -55,7 +57,7 @@ export default function Samples({ api, Dialog, canCreate, navigation }) {
     }
   }
 
-  const recipientKey = (sample) => sample.partyId ? 'party:' + sample.partyId : 'person:' + sample.recipient.toLowerCase();
+  const recipientKey = (sample) => sample.partyId ? 'party:' + sample.partyId : 'person:' + (sample.recipient ?? '').toLowerCase();
   const recipients = new Map(data?.samples.map((sample) => [recipientKey(sample), sample.recipient]));
   const history = data?.samples.filter((sample) => !recipient || recipientKey(sample) === recipient) ?? [];
   const products = data?.products ?? [];
@@ -64,26 +66,26 @@ export default function Samples({ api, Dialog, canCreate, navigation }) {
   const multiplier = editor?.unit === 'Carton' ? product?.packSize : 1;
 
   return <section className="outlet-module">
-    <PageHeader title="Samples">
+    <PageHeader title={tr('Samples')}>
       {canCreate && data && <button type="button" className="primary" onClick={() => {
         setFormError('');
         setEditor({ id: crypto.randomUUID(), partyId: '', recipientType: 'party', day: data.today, flavourId: '', unit: 'Bottle', quantity: '' });
-      }}>Record sample</button>}
+      }}>{tr('Record sample')}</button>}
     </PageHeader>
     {navigation}
-    {error && <p className="error" role="alert">{error}</p>}
-    {!data && !error && <p role="status">Loading samples…</p>}
+    {error && <p className="error" role="alert">{translateMessage(error)}</p>}
+    {!data && !error && <p role="status">{tr('Loading samples…')}</p>}
     {data && <div className="outlet-workspace">
       <div className="outlet-toolbar">
-        <h2>Sample history</h2>
-        <Dropdown ariaLabel="Recipient" value={recipient} onChange={setRecipient}
-          options={[{ value: '', label: 'All recipients' },
+        <h2>{tr('Sample history')}</h2>
+        <Dropdown ariaLabel={tr('Recipient')} value={recipient} onChange={setRecipient}
+          options={[{ value: '', label: tr('All recipients') },
             ...[...recipients].map(([value, label]) => ({ value, label }))]} />
       </div>
       {history.length > 0 && <dl className="sample-summary sample-history-summary">
-        <div><dt>Samples recorded</dt><dd>{history.length}</dd></div>
-        <div><dt>Bottles issued</dt><dd>{history.reduce((total, sample) => total + sample.bottles, 0)}</dd></div>
-        <div><dt>Total sample expense</dt><dd>{amount(history.reduce((total, sample) => total + sample.cost, 0))}</dd></div>
+        <div><dt>{tr('Samples recorded')}</dt><dd>{history.length}</dd></div>
+        <div><dt>{tr('Bottles issued')}</dt><dd>{history.reduce((total, sample) => total + sample.bottles, 0)}</dd></div>
+        <div><dt>{tr('Total sample expense')}</dt><dd>{amount(history.reduce((total, sample) => total + sample.cost, 0))}</dd></div>
       </dl>}
       {history.length ? <>
         <ul className="sample-history-list">
@@ -91,14 +93,14 @@ export default function Samples({ api, Dialog, canCreate, navigation }) {
             <div className="sample-card-heading">
               <div>
                 <h3>{sample.name}</h3>
-                <p>{sampleQuantity(sample)}{sample.unit === 'Carton' && ' · ' + sample.bottles + ' bottles'}</p>
+                <p>{sampleQuantity(sample, tr)}{sample.unit === 'Carton' && ' · ' + sample.bottles + ' ' + tr('bottles')}</p>
               </div>
               <strong className="sample-card-cost">{amount(sample.cost)}</strong>
             </div>
             <dl className="sample-card-details">
-              <div><dt>Recipient</dt><dd>{sample.recipient}</dd></div>
-              <div><dt>Given by</dt><dd>{sample.givenBy}</dd></div>
-              {sample.purpose && <div className="sample-card-purpose"><dt>Purpose</dt><dd>{sample.purpose}</dd></div>}
+              <div><dt>{tr('Recipient')}</dt><dd>{sample.recipient}</dd></div>
+              <div><dt>{tr('Given by')}</dt><dd>{sample.givenBy}</dd></div>
+              {sample.purpose && <div className="sample-card-purpose"><dt>{tr('Purpose')}</dt><dd>{sample.purpose}</dd></div>}
             </dl>
             <footer><span>{sample.number}</span><time dateTime={sample.day}>{formatMaterialDate(sample.day)}</time></footer>
           </li>)}
@@ -106,84 +108,84 @@ export default function Samples({ api, Dialog, canCreate, navigation }) {
         <div className="material-table-wrap sample-history-table-wrap">
         <table className="material-table" role="table">
           <thead role="rowgroup"><tr role="row">{['Date', 'Reference', 'Recipient', 'Product', 'Quantity', 'Purpose', 'Given by', 'Cost']
-            .map((label) => <th key={label} scope="col" role="columnheader">{label}</th>)}</tr></thead>
+            .map((label) => <th key={label} scope="col" role="columnheader">{tr(label)}</th>)}</tr></thead>
           <tbody role="rowgroup">{history.map((sample) => <tr key={sample.id} role="row">
-            <td role="cell" data-label="Date">{sample.day}</td>
-            <td role="cell" data-label="Reference">{sample.number}</td>
-            <td role="cell" data-label="Recipient">{sample.recipient}</td>
-            <td role="cell" data-label="Product">{sample.name}</td>
-            <td role="cell" data-label="Quantity">{sampleQuantity(sample)}
-              {sample.unit === 'Carton' && <div>{sample.bottles} bottles</div>}</td>
-            <td role="cell" data-label="Purpose">{sample.purpose}</td>
-            <td role="cell" data-label="Given by">{sample.givenBy}</td>
-            <td role="cell" data-label="Cost">{amount(sample.cost)}</td>
+            <td role="cell" data-label={tr('Date')}>{sample.day}</td>
+            <td role="cell" data-label={tr('Reference')}>{sample.number}</td>
+            <td role="cell" data-label={tr('Recipient')}>{sample.recipient}</td>
+            <td role="cell" data-label={tr('Product')}>{sample.name}</td>
+            <td role="cell" data-label={tr('Quantity')}>{sampleQuantity(sample, tr)}
+              {sample.unit === 'Carton' && <div>{sample.bottles} {tr('bottles')}</div>}</td>
+            <td role="cell" data-label={tr('Purpose')}>{sample.purpose}</td>
+            <td role="cell" data-label={tr('Given by')}>{sample.givenBy}</td>
+            <td role="cell" data-label={tr('Cost')}>{amount(sample.cost)}</td>
           </tr>)}</tbody>
         </table>
         </div>
-      </> : <p className="dialog-body">No samples recorded.</p>}
+      </> : <p className="dialog-body">{tr('No samples recorded.')}</p>}
     </div>}
-    {editor && <Dialog title="Record sample" className="outlet-dialog sample-dialog" busy={busy} onDismiss={() => setEditor(null)}>
+    {editor && <Dialog title={tr('Record sample')} className="outlet-dialog sample-dialog" busy={busy} onDismiss={() => setEditor(null)}>
       <form onSubmit={submit}>
         <fieldset className="dialog-body outlet-fields sample-fields" disabled={busy}>
           <section className="sample-section">
-            <h3>Recipient</h3>
-            <div className="sample-recipient-toggle" role="group" aria-label="Recipient type">
+            <h3>{tr('Recipient')}</h3>
+            <div className="sample-recipient-toggle" role="group" aria-label={tr('Recipient type')}>
               {['party', 'person'].map((type) => <button type="button" key={type}
                 aria-pressed={editor.recipientType === type}
                 onClick={() => setEditor({ ...editor, recipientType: type, partyId: '' })}>
-                {type === 'party' ? 'Saved party' : 'Person'}
+                {type === 'party' ? tr('Saved party') : tr('Person')}
               </button>)}
             </div>
             <input type="hidden" name="partyId" value={editor.partyId} />
-            {editor.recipientType === 'party' ? <Dropdown label="Party" placeholder="Select a party"
+            {editor.recipientType === 'party' ? <Dropdown label={tr('Party')} placeholder={tr('Select a party')}
               options={data.parties.map(({ id, name }) => ({ value: id, label: name }))}
               value={editor.partyId} disabled={busy}
               onChange={(partyId) => setEditor({ ...editor, partyId })} /> :
-              <label>Person<input name="person" placeholder="Full name" maxLength={120} required /></label>}
+              <label>{tr('Person')}<input name="person" placeholder={tr('Full name')} maxLength={120} required /></label>}
           </section>
 
           <section className="sample-section">
-            <h3>Sample details</h3>
+            <h3>{tr('Sample details')}</h3>
             <input type="hidden" name="flavourId" value={editor.flavourId} />
-            <Dropdown label="Flavour" placeholder="Select a flavour" value={editor.flavourId} disabled={busy}
+            <Dropdown label={tr('Flavour')} placeholder={tr('Select a flavour')} value={editor.flavourId} disabled={busy}
               options={products.map((item) => ({ value: item.id, disabled: !item.bottleCost,
-                label: item.name + ' (' + stockLabel(item) + ')' + (item.bottleCost ? '' : ' - cost required') }))}
+                label: item.name + ' (' + stockLabel(item, tr) + ')' + (item.bottleCost ? '' : ' - ' + tr('cost required')) }))}
               onChange={(flavourId) => setEditor({ ...editor, flavourId, unit: 'Bottle', quantity: '' })} />
             <div className="sample-field-row">
               <input type="hidden" name="unit" value={editor.unit} />
-              <Dropdown label="Unit" value={editor.unit} disabled={busy} options={[
-                { value: 'Bottle', label: 'Bottle' },
+              <Dropdown label={tr('Unit')} value={editor.unit} disabled={busy} options={[
+                { value: 'Bottle', label: tr('Bottle') },
                 ...(product?.packSize ? [{
-                  value: 'Carton', label: 'Carton (' + product.packSize + ' bottles)', disabled: product.packSize > product.bottles,
+                  value: 'Carton', label: tr('Carton ({count} bottles)', { count: product.packSize }), disabled: product.packSize > product.bottles,
                 }] : []),
               ]} onChange={(unit) => setEditor({ ...editor, unit, quantity: '' })} />
-              <label>Quantity<input name="quantity" type="number" min="1" step="1" required value={editor.quantity}
+              <label>{tr('Quantity')}<input name="quantity" type="number" min="1" step="1" required value={editor.quantity}
                 max={product && multiplier ? Math.floor(product.bottles / multiplier) : undefined}
                 onChange={(event) => setEditor({ ...editor, quantity: event.target.value })} /></label>
             </div>
-            <label>Purpose<input name="purpose" placeholder="e.g. Product tasting" maxLength={300} required /></label>
+            <label>{tr('Purpose')}<input name="purpose" placeholder={tr('e.g. Product tasting')} maxLength={300} required /></label>
             <div className="sample-field-row">
-              <label>Given by<input name="givenBy" maxLength={120} required /></label>
-              <ExpiryCalendar label="Date" value={editor.day} max={data.today} todayValue={data.today} required disabled={busy}
+              <label>{tr('Given by')}<input name="givenBy" maxLength={120} required /></label>
+              <ExpiryCalendar label={tr('Date')} value={editor.day} max={data.today} todayValue={data.today} required disabled={busy}
                 onChange={(day) => setEditor((current) => ({ ...current, day }))} />
             </div>
           </section>
 
           {product && <dl className="sample-summary" aria-live="polite">
-            <div><dt>Available stock</dt><dd>{product.bottles} bottles</dd>
+            <div><dt>{tr('Available stock')}</dt><dd>{product.bottles} {tr('bottles')}</dd>
               {product.packSize > 0 && <small>
-                {Math.floor(product.bottles / product.packSize)} full cartons + {product.bottles % product.packSize} loose
+                {tr('{boxes} full cartons + {loose} loose', { boxes: Math.floor(product.bottles / product.packSize), loose: product.bottles % product.packSize })}
               </small>}
             </div>
-            <div><dt>Stock deduction</dt><dd>{bottles} bottles</dd></div>
-            <div><dt>Sample expense</dt><dd>{amount(product.bottleCost * bottles)}</dd></div>
+            <div><dt>{tr('Stock deduction')}</dt><dd>{bottles} {tr('bottles')}</dd></div>
+            <div><dt>{tr('Sample expense')}</dt><dd>{amount(product.bottleCost * bottles)}</dd></div>
           </dl>}
-          {!products.some((item) => item.bottleCost > 0) && <p>Add finished stock and configure its cost per bottle to issue a sample.</p>}
-          {formError && <p className="error" role="alert">{formError}</p>}
+          {!products.some((item) => item.bottleCost > 0) && <p>{tr('Add finished stock and configure its cost per bottle to issue a sample.')}</p>}
+          {formError && <p className="error" role="alert">{translateMessage(formError)}</p>}
         </fieldset>
         <footer className="dialog-footer actions">
-          <button type="button" disabled={busy} onClick={() => setEditor(null)}>Cancel</button>
-          <button type="submit" className="primary" disabled={busy || !product || (editor.recipientType === 'party' && !editor.partyId)}>{busy ? 'Saving…' : 'Record sample'}</button>
+          <button type="button" disabled={busy} onClick={() => setEditor(null)}>{tr('Cancel')}</button>
+          <button type="submit" className="primary" disabled={busy || !product || (editor.recipientType === 'party' && !editor.partyId)}>{busy ? tr('Saving…') : tr('Record sample')}</button>
         </footer>
       </form>
     </Dialog>}

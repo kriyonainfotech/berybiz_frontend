@@ -28,28 +28,38 @@ import MemberDashboard from './components/MemberDashboard.jsx';
 import AccessControl from './components/AccessControl.jsx';
 import { readView, saveView } from './viewStorage.js';
 import { apiUrl } from './api.js';
+import { LanguageProvider, LanguageSwitch, translateMessageStatic, translateShiftLabel, trStatic, useLanguage } from './i18n/index.jsx';
 import './style.css';
 import './components/TeamManagement.css';
 
 async function api(path, method = 'GET', body) {
-  const response = await fetch(apiUrl('/api/' + path), {
-    method,
-    credentials: 'include',
-    headers: body ? { 'Content-Type': 'application/json' } : undefined,
-    body: body ? JSON.stringify(body) : undefined,
-  });
+  let response;
+  try {
+    response = await fetch(apiUrl('/api/' + path), {
+      method,
+      credentials: 'include',
+      headers: body ? { 'Content-Type': 'application/json' } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
+    });
+  } catch (networkError) {
+    throw Object.assign(new Error(translateMessageStatic(networkError?.message || 'Failed to fetch')), { rawMessage: networkError?.message || 'Failed to fetch' });
+  }
   if (response.status === 204) return;
   if (!response.headers.get('content-type')?.includes('application/json')) {
-    throw new Error('The login API is unavailable. Start or restart the Bery Biz backend and try again.');
+    const raw = 'The login API is unavailable. Start or restart the Bery Biz backend and try again.';
+    throw Object.assign(new Error(translateMessageStatic(raw)), { rawMessage: raw });
   }
   const data = await response.json();
-  if (!response.ok) throw Object.assign(new Error(data.message), { status: response.status });
+  if (!response.ok) {
+    const raw = data.message ?? 'The server could not complete the request.';
+    throw Object.assign(new Error(translateMessageStatic(raw)), { status: response.status, rawMessage: raw });
+  }
   return data;
 }
 
 const emptyMember = { name: '', email: '', mobileNumber: '', role: 'factory', panelEnabled: false, permissions: {} };
 const salaryFormat = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', minimumFractionDigits: 0, maximumFractionDigits: 2 });
-const initials = (name) => name.split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase();
+const initials = (name) => (name ?? '').trim().split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join('').toUpperCase();
 
 const sidebarGroups = [
   ['Workspace', ['dashboard', 'personal.dashboard', 'team', 'tasks.management', 'sop.rules']],
@@ -76,30 +86,32 @@ const legacyShiftTimes = {
 };
 
 function readPreview(path, method = 'GET') {
-  if (method !== 'GET' || !/^(?:materials|flavours|production|ro-filter|machinery|sales|sales-returns|samples|costing|finance|outlets)(?:[/?]|$)/.test(path)) {
-    return Promise.reject(new Error('Panel preview is read-only.'));
+  if (method !== 'GET' || !/^(?:materials|parties|flavours|production|ro-filter|machinery|sales|sales-returns|samples|costing|finance|outlets|cylinders)(?:[/?]|$)/.test(path)) {
+    return Promise.reject(new Error(trStatic('Panel preview is read-only.')));
   }
   return api(path);
 }
 
 function MemberPanelPreview({ member, modules, onClose }) {
+  const { tr } = useLanguage();
   const links = modules.flatMap((module) => module.links)
     .filter((link) => link.id !== 'workspace.shift' && member.permissions?.[link.id]?.includes('view'));
   const [page, setPage] = useState(links[0]?.id);
 
-  return <TeamDialog title={'Panel preview · ' + member.name} onDismiss={onClose} className="member-panel-preview">
+  return <TeamDialog title={tr('Preview panel') + ' · ' + member.name} onDismiss={onClose} className="member-panel-preview">
     <div className="dialog-body">
-      <p className="muted">{member.panelEnabled ? 'Read-only preview using this member’s assigned pages.' : 'Panel access is disabled for this member.'}</p>
+      <p className="muted">{tr(member.panelEnabled ? 'Read-only preview using this member’s assigned pages.' : 'Panel access is disabled for this member.')}</p>
       <dl className="credential-values">
-        <dt>Login email</dt>
+        <dt>{tr('Login email')}</dt>
         <dd>{member.email}</dd>
       </dl>
       {member.panelEnabled && (links.length ? <>
-        <nav className="team-views" aria-label="Member sidebar pages">
+        <nav className="team-views" aria-label={tr('Member sidebar pages')}>
           {links.map((link) => <button type="button" key={link.id} aria-pressed={page === link.id}
-            onClick={() => setPage(link.id)}>{link.label}</button>)}
+            onClick={() => setPage(link.id)}>{tr(link.label)}</button>)}
         </nav>
         {page === 'materials.stock' && <Materials api={readPreview} Dialog={TeamDialog} admin={false} actions={['view']} />}
+        {page === 'parties.master' && <PartyMaster api={readPreview} admin={false} actions={['view']} />}
         {page === 'production.flavours' && <Flavours api={readPreview} Dialog={TeamDialog} admin={false} actions={['view']} />}
         {page === 'production.batches' && <Production api={readPreview} Dialog={TeamDialog} admin={false} actions={['view']} />}
         {page === 'quality.ro' && <RoFilter api={readPreview} Dialog={TeamDialog} admin={false} actions={['view']} />}
@@ -110,12 +122,14 @@ function MemberPanelPreview({ member, modules, onClose }) {
         {page === 'sales.returns' && <SalesReturns api={readPreview} Dialog={TeamDialog} admin={false} actions={['view']} />}
         {page === 'finance.accounts' && <Finance api={readPreview} Dialog={TeamDialog} admin={false} actions={['view']} />}
         {page === 'outlets.management' && <Outlets api={readPreview} Dialog={TeamDialog} />}
-      </> : <p>No sidebar links are assigned to this member.</p>)}
+        {page === 'cylinders.tracking' && <Cylinders api={readPreview} Dialog={TeamDialog} canEdit={false} />}
+      </> : <p>{tr('No sidebar links are assigned to this member.')}</p>)}
     </div>
   </TeamDialog>;
 }
 
 function Team() {
+  const { tr, lang, translateMessage } = useLanguage();
   const [view, setView] = useState(() => readView('team-tab', ['directory', 'attendance', 'payroll'], 'directory'));
   const [attendanceOpened, setAttendanceOpened] = useState(view === 'attendance');
 
@@ -156,14 +170,14 @@ function Team() {
     setCredentials(null);
     const defaults = options.roles[member.role];
     setEditor({ ...member, ...(!member.id && { password: generatePassword() }),
-      shiftStart: member.shiftStart ?? defaults.shiftStart, shiftEnd: member.shiftEnd ?? defaults.shiftEnd });
+      shiftStart: member.shiftStart ?? defaults?.shiftStart ?? '09:00', shiftEnd: member.shiftEnd ?? defaults?.shiftEnd ?? '18:00' });
   }
 
   async function save(event) {
     event.preventDefault();
     const mobile = (editor.mobileNumber ?? '').trim();
     if (mobile && !/^\d{10}$/.test(mobile)) {
-      setError('Enter a valid 10-digit mobile number.');
+      setError(translateMessage('Enter a valid 10-digit mobile number.'));
       return;
     }
     setBusy(true);
@@ -204,7 +218,7 @@ function Team() {
     const fields = new FormData(event.currentTarget);
     const password = fields.get('password');
     if (password !== fields.get('confirmPassword')) {
-      setError('The passwords do not match.');
+      setError(translateMessage('The passwords do not match.'));
       return;
     }
     setBusy(true);
@@ -217,7 +231,9 @@ function Team() {
         setCredentials({ ...result, password, reset: true });
       }
     } catch (failure) {
-      setError(failure.status === 404 && failure.message.startsWith('API route') ? 'Restart the Bery Biz backend to enable setting member passwords.' : failure.message);
+      setError(failure.status === 404 && (failure.rawMessage ?? failure.message).startsWith('API route')
+        ? translateMessage('Restart the Bery Biz backend to enable setting member passwords.')
+        : translateMessage(failure.rawMessage ?? failure.message));
     } finally {
       setBusy(false);
     }
@@ -258,101 +274,105 @@ function Team() {
     [member.name, member.email, member.mobileNumber].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
   const change = (field, value) => setEditor((member) => ({ ...member, [field]: value }));
   return <div className="team-management">
-    <PageHeader title="Team Management">
-      {options && <button type="button" className="primary team-add-member" disabled={busy} onClick={() => open({ ...emptyMember })}><span aria-hidden="true">+</span> Add member</button>}
+    <PageHeader title={tr('Team Management')}>
+      {options && <button type="button" className="primary team-add-member" disabled={busy} onClick={() => open({ ...emptyMember })}><span aria-hidden="true">+</span> {tr('Add member')}</button>}
     </PageHeader>
     {options && <dl className="team-metrics">
-        <div><dt>Members</dt><dd>{members.length}</dd></div>
-        <div><dt>Panel enabled</dt><dd>{members.filter((member) => member.panelEnabled).length}</dd></div>
-        <div><dt>Shift roles</dt><dd>{Object.keys(options.roles).length}</dd></div>
+        <div><dt>{tr('Members')}</dt><dd>{members.length}</dd></div>
+        <div><dt>{tr('Panel enabled')}</dt><dd>{members.filter((member) => member.panelEnabled).length}</dd></div>
+        <div><dt>{tr('Shift roles')}</dt><dd>{Object.keys(options.roles).length}</dd></div>
     </dl>}
-    {error && !editor && !credentials && !passwordMember && !deleteMember && <p className="error" role="alert">{error}</p>}
-    {deleteMember && <TeamDialog title="Delete team member?" busy={busy}
+    {error && !editor && !credentials && !passwordMember && !deleteMember && <p className="error" role="alert">{translateMessage(error)}</p>}
+    {deleteMember && <TeamDialog title={tr('Delete team member?')} busy={busy}
       onDismiss={() => { setDeleteMember(null); setError(''); }}>
       <div className="dialog-body">
-        <p>Delete {deleteMember.name}? Their panel access will end immediately.</p>
-        {error && <p className="error" role="alert">{error}</p>}
+        <p>{lang === 'gu'
+          ? `${deleteMember.name} ને કાઢી નાખવા? તેમનો પેનલ એક્સેસ તરત જ બંધ થઈ જશે.`
+          : `Delete ${deleteMember.name}? Their panel access will end immediately.`}</p>
+        {error && <p className="error" role="alert">{translateMessage(error)}</p>}
       </div>
       <footer className="dialog-footer">
-        <button type="button" disabled={busy} onClick={() => { setDeleteMember(null); setError(''); }}>Cancel</button>
-        <IconActionButton action="delete" label="Delete team member" disabled={busy} aria-busy={busy} onClick={() => remove(deleteMember)} />
+        <button type="button" disabled={busy} onClick={() => { setDeleteMember(null); setError(''); }}>{tr('Cancel')}</button>
+        <IconActionButton action="delete" label={tr('Delete team member')} disabled={busy} aria-busy={busy} onClick={() => remove(deleteMember)} />
       </footer>
     </TeamDialog>}
-    {(credentials || passwordMember) && <TeamDialog key="credentials" busy={busy} title={credentials?.reset ? 'Member password saved' : passwordMember ? 'Set member password' : 'Member created'} onDismiss={closePassword}>
+    {(credentials || passwordMember) && <TeamDialog key="credentials" busy={busy} title={tr(credentials?.reset ? 'Member password saved' : passwordMember ? 'Set member password' : 'Member created')} onDismiss={closePassword}>
       {credentials ? <>
       <div className="dialog-body credentials">
-        <p>Copy these credentials to share with the member.</p>
-        <dl className="credential-values"><dt>Email</dt><dd>{credentials.email}</dd><dt>Password</dt><dd><PasswordInput readOnly value={credentials.password} /></dd></dl>
-        {error && <p className="error" role="alert">{error}</p>}
+        <p>{tr('Copy these credentials to share with the member.')}</p>
+        <dl className="credential-values"><dt>{tr('Email')}</dt><dd>{credentials.email}</dd><dt>{tr('Password')}</dt><dd><PasswordInput readOnly value={credentials.password} /></dd></dl>
+        {error && <p className="error" role="alert">{translateMessage(error)}</p>}
       </div>
       <div className="actions dialog-footer">
         <button className="primary" onClick={async () => {
           try {
             await navigator.clipboard.writeText(credentials.reset ? credentials.password : 'Login ID: ' + credentials.email + '\nPassword: ' + credentials.password);
             closePassword();
-          } catch { setError('Clipboard unavailable. Select and copy the credentials manually.'); }
-        }}>{credentials.reset ? 'Copy password' : 'Copy credentials'}</button>
-        <button onClick={closePassword}>Done</button>
+          } catch { setError(translateMessage('Clipboard unavailable. Select and copy the credentials manually.')); }
+        }}>{tr(credentials.reset ? 'Copy password' : 'Copy credentials')}</button>
+        <button onClick={closePassword}>{tr('Done')}</button>
       </div>
       </> : <form onSubmit={setMemberPassword}>
         <fieldset className="dialog-body outlet-fields" disabled={busy}>
-          <p>Set a password for <strong>{passwordMember.name}</strong>. Saving it ends their active sessions.</p>
-          <label>New password
-            <PasswordInput name="password" label="New password" autoComplete="new-password" minLength={8} maxLength={256} required />
+          <p>{lang === 'gu'
+            ? <><strong>{passwordMember.name}</strong> માટે પાસવર્ડ સેટ કરો. સાચવવાથી તેમના ચાલુ સેશન બંધ થઈ જશે.</>
+            : <>Set a password for <strong>{passwordMember.name}</strong>. Saving it ends their active sessions.</>}</p>
+          <label>{tr('New password')}
+            <PasswordInput name="password" label={tr('New password')} autoComplete="new-password" minLength={8} maxLength={256} required />
           </label>
-          <label>Confirm password
-            <PasswordInput name="confirmPassword" label="Confirm password" autoComplete="new-password" minLength={8} maxLength={256} required />
+          <label>{tr('Confirm password')}
+            <PasswordInput name="confirmPassword" label={tr('Confirm password')} autoComplete="new-password" minLength={8} maxLength={256} required />
           </label>
-          {error && <p className="error" role="alert">{error}</p>}
+          {error && <p className="error" role="alert">{translateMessage(error)}</p>}
         </fieldset>
         <div className="actions dialog-footer">
-          <button type="button" disabled={busy} onClick={closePassword}>Cancel</button>
-          <button type="submit" className="primary" disabled={busy}>{busy ? 'Saving...' : 'Save password'}</button>
+          <button type="button" disabled={busy} onClick={closePassword}>{tr('Cancel')}</button>
+          <button type="submit" className="primary" disabled={busy}>{tr(busy ? 'Saving...' : 'Save password')}</button>
         </div>
       </form>}
     </TeamDialog>}
-    {editor && options && !credentials && !passwordMember && <TeamDialog key="editor" className="team-member-dialog" title={editor.id ? 'Edit member' : 'Add team member'} busy={busy} onDismiss={() => { setEditor(null); setError(''); }}>
+    {editor && options && !credentials && !passwordMember && <TeamDialog key="editor" className="team-member-dialog" title={tr(editor.id ? 'Edit member' : 'Add team member')} busy={busy} onDismiss={() => { setEditor(null); setError(''); }}>
       <form onSubmit={save}>
         <div className="dialog-body">
         <div className="fields">
-          <label>Full name<input required maxLength="100" value={editor.name} onChange={(event) => change('name', event.target.value)} /></label>
-          <label>Email<input required type="email" maxLength="254" value={editor.email} onChange={(event) => change('email', event.target.value)} /></label>
-          {!editor.id && <label>Password
+          <label>{tr('Full name')}<input required maxLength="100" value={editor.name} onChange={(event) => change('name', event.target.value)} /></label>
+          <label>{tr('Email')}<input required type="email" maxLength="254" value={editor.email} onChange={(event) => change('email', event.target.value)} /></label>
+          {!editor.id && <label>{tr('Password')}
             <PasswordInput value={editor.password} onChange={(event) => change('password', event.target.value)}
               autoComplete="new-password" minLength={8} maxLength={256} required />
           </label>}
-          <label>Mobile number<input type="tel" inputMode="numeric" autoComplete="tel" maxLength={10} pattern="\d{10}"
-            title="Enter a 10-digit mobile number." value={editor.mobileNumber ?? ''}
+          <label>{tr('Mobile number')}<input type="tel" inputMode="numeric" autoComplete="tel" maxLength={10} pattern="\d{10}"
+            title={tr('Enter a valid 10-digit mobile number.')} value={editor.mobileNumber ?? ''}
             onChange={(event) => change('mobileNumber', event.target.value.replace(/\D/g, '').slice(0, 10))} /></label>
-            <Dropdown label="Role" value={editor.role}
-              options={Object.entries(options.roles).map(([value, role]) => ({ value, label: role.label }))}
+            <Dropdown label={tr('Role')} value={editor.role}
+              options={Object.entries(options.roles).map(([value, role]) => ({ value, label: tr(role.label) }))}
               onChange={(role) => {
                 const { shiftStart, shiftEnd } = options.roles[role];
                 setEditor((member) => ({ ...member, role, shiftStart, shiftEnd }));
               }} />
-          <label>Monthly salary (₹)<input type="number" min="0" max="99999999.99" step="0.01" value={editor.monthlySalary ?? ''} onChange={(event) => change('monthlySalary', event.target.value)} /></label>
+          <label>{tr('Monthly salary (₹)')}<input type="number" min="0" max="99999999.99" step="0.01" value={editor.monthlySalary ?? ''} onChange={(event) => change('monthlySalary', event.target.value)} /></label>
         </div>
         <fieldset className="shift-fields">
-          <legend>Assigned shift</legend>
+          <legend>{tr('Assigned shift')}</legend>
           <div className="fields">
-            <ShiftTimePicker label="Start time" value={editor.shiftStart} onChange={(value) => change('shiftStart', value)} />
-            <ShiftTimePicker label="End time" value={editor.shiftEnd} onChange={(value) => change('shiftEnd', value)} />
+            <ShiftTimePicker label={tr('Start time')} value={editor.shiftStart} onChange={(value) => change('shiftStart', value)} />
+            <ShiftTimePicker label={tr('End time')} value={editor.shiftEnd} onChange={(value) => change('shiftEnd', value)} />
           </div>
-          {editor.shiftStart && editor.shiftEnd && editor.shiftEnd < editor.shiftStart && <p className="muted">Ends the next day.</p>}
+          {editor.shiftStart && editor.shiftEnd && editor.shiftEnd < editor.shiftStart && <p className="muted">{tr('Ends the next day.')}</p>}
         </fieldset>
         </div>
-        {error && <p className="error dialog-error" role="alert">{error}</p>}
+        {error && <p className="error dialog-error" role="alert">{translateMessage(error)}</p>}
         <div className="actions dialog-footer">
-          {editor.id && <button type="button" className="member-reset-password" disabled={busy} onClick={() => openPassword(editor)}>Set password</button>}
-          <button type="button" disabled={busy} onClick={() => { setEditor(null); setError(''); }}>Cancel</button>
-          <button type="submit" className="primary" disabled={busy}>{editor.id ? 'Save changes' : 'Create member'}</button>
+          {editor.id && <button type="button" className="member-reset-password" disabled={busy} onClick={() => openPassword(editor)}>{tr('Set password')}</button>}
+          <button type="button" disabled={busy} onClick={() => { setEditor(null); setError(''); }}>{tr('Cancel')}</button>
+          <button type="submit" className="primary" disabled={busy}>{tr(editor.id ? 'Save changes' : 'Create member')}</button>
         </div>
       </form>
     </TeamDialog>}
-    <nav className="team-views" aria-label="Team Management views">
-      <button type="button" aria-pressed={view === 'directory'} onClick={() => changeView('directory')}>Team directory</button>
-      <button type="button" aria-pressed={view === 'attendance'} onClick={() => { setAttendanceOpened(true); changeView('attendance'); }}>Attendance</button>
-      <button type="button" aria-pressed={view === 'payroll'} onClick={() => changeView('payroll')}>Payroll</button>
+    <nav className="team-views" aria-label={tr('Team Management views')}>
+      <button type="button" aria-pressed={view === 'directory'} onClick={() => changeView('directory')}>{tr('Team directory')}</button>
+      <button type="button" aria-pressed={view === 'attendance'} onClick={() => { setAttendanceOpened(true); changeView('attendance'); }}>{tr('Attendance')}</button>
+      <button type="button" aria-pressed={view === 'payroll'} onClick={() => changeView('payroll')}>{tr('Payroll')}</button>
     </nav>
     {view === 'payroll' && <Payroll api={api} Dialog={TeamDialog} onSetupSaved={async () => {
       setMembers(await api('team'));
@@ -360,22 +380,22 @@ function Team() {
     {attendanceOpened && <div hidden={view !== 'attendance'}><Attendance members={members} api={api} /></div>}
     {view === 'directory' && <section className="team-directory" aria-labelledby="team-directory-title">
       <div className="team-directory-heading">
-        <h2 id="team-directory-title">Team directory</h2>
+        <h2 id="team-directory-title">{tr('Team directory')}</h2>
         <div className="team-search">
-          <input type="search" aria-label="Search members" placeholder="Search members" value={query} onChange={(event) => setQuery(event.target.value)} />
+          <input type="search" aria-label={tr('Search members')} placeholder={tr('Search members')} value={query} onChange={(event) => setQuery(event.target.value)} />
         </div>
       </div>
-      {loading ? <p>Loading team…</p> : !visible.length ? <div className="directory-empty">
-        <h3>{query.trim() ? 'No matching members' : 'No team members yet'}</h3>
-        {!query.trim() && options && <button disabled={busy} onClick={() => open({ ...emptyMember })}>Add your first member</button>}
+      {loading ? <p>{tr('Loading team…')}</p> : !visible.length ? <div className="directory-empty">
+        <h3>{tr(query.trim() ? 'No matching members' : 'No team members yet')}</h3>
+        {!query.trim() && options && <button disabled={busy} onClick={() => open({ ...emptyMember })}>{tr('Add your first member')}</button>}
       </div> : <div className="team-member-list">
         <table className="team-member-table" role="table" aria-labelledby="team-directory-title">
           <thead role="rowgroup"><tr role="row">
-            <th scope="col" role="columnheader">Member</th>
-            <th scope="col" role="columnheader">Role &amp; shift</th>
-            <th scope="col" role="columnheader">Monthly salary</th>
-            <th scope="col" role="columnheader">Panel access</th>
-            <th scope="col" role="columnheader">Actions</th>
+            <th scope="col" role="columnheader">{tr('Member')}</th>
+            <th scope="col" role="columnheader">{tr('Role & shift')}</th>
+            <th scope="col" role="columnheader">{tr('Monthly salary')}</th>
+            <th scope="col" role="columnheader">{tr('Panel access')}</th>
+            <th scope="col" role="columnheader">{tr('Actions')}</th>
           </tr></thead>
           <tbody role="rowgroup">{visible.map((member) => (
           <tr className="team-member-card" role="row" key={member.id}>
@@ -384,26 +404,26 @@ function Team() {
               <div><strong>{member.name}</strong><small>{member.email}</small>{member.mobileNumber && <small>{member.mobileNumber}</small>}</div>
             </div></td>
             <td className="team-member-role" role="cell">
-              <span className="team-card-label">Role &amp; shift</span>
-              {options.roles[member.role]?.label}<small>{member.shift ?? options.roles[member.role]?.shift}</small>
+              <span className="team-card-label">{tr('Role & shift')}</span>
+              {tr(options.roles[member.role]?.label)}<small>{translateShiftLabel(lang, member.shift ?? options.roles[member.role]?.shift)}</small>
             </td>
             <td className="team-member-salary" role="cell">
-              <span className="team-card-label">Monthly salary</span>
+              <span className="team-card-label">{tr('Monthly salary')}</span>
               {member.monthlySalary == null ? '—' : salaryFormat.format(member.monthlySalary)}
             </td>
             <td className="team-member-panel" role="cell">
               <div className="team-member-access">
-                <div><strong className="team-card-label">Panel access</strong><small>{Object.keys(member.permissions).length} sidebar links</small></div>
+                <div><strong className="team-card-label">{tr('Panel access')}</strong><small>{Object.keys(member.permissions ?? {}).length} {tr('sidebar links')}</small></div>
                 <button type="button" className="team-panel-switch" role="switch" aria-checked={member.panelEnabled === true}
-                  aria-label={'Panel login for ' + member.name} disabled={busy} onClick={() => togglePanelLogin(member)}>
+                  aria-label={(lang === 'gu' ? 'પેનલ લોગિન: ' : 'Panel login for ') + member.name} disabled={busy} onClick={() => togglePanelLogin(member)}>
                   <span className="team-panel-switch-track" aria-hidden="true" />
-                  <span aria-hidden="true">{member.panelEnabled ? 'Enabled' : 'Disabled'}</span>
+                  <span aria-hidden="true">{tr(member.panelEnabled ? 'Enabled' : 'Disabled')}</span>
                 </button>
               </div>
             </td>
             <td className="team-member-actions" role="cell">
-              <MaterialActions label={member.name} viewTitle="Preview panel" disabled={busy}
-                onView={() => setPreviewMember(member)} resetTitle="Set password" onReset={() => openPassword(member)}
+              <MaterialActions label={member.name} viewTitle={tr('Preview panel')} disabled={busy}
+                onView={() => setPreviewMember(member)} resetTitle={tr('Set password')} onReset={() => openPassword(member)}
                 onEdit={() => open(member)} onDelete={() => { setError(''); setDeleteMember(member); }} />
             </td>
           </tr>
@@ -417,6 +437,7 @@ function Team() {
 }
 
 function App() {
+  const { tr, lang, translateMessage } = useLanguage();
   const [session, setSession] = useState(null);
   const [loading, setLoading] = useState(true);
   const [email, setEmail] = useState('');
@@ -441,6 +462,9 @@ function App() {
       const user = { ...result.user, email: result.user.email ?? verifiedEmail };
       if ((user.role === 'outlet') !== outletLogin) {
         setSession(null);
+        setError(trStatic(outletLogin
+          ? 'This account is not an outlet login. Please sign in from the factory portal.'
+          : 'This account is an outlet login. Please sign in from the outlet portal.'));
         return;
       }
       const admin = user.role === 'admin';
@@ -483,24 +507,25 @@ function App() {
     } catch (failure) { setError(failure.message); }
   }
 
-  if (loading) return <main className="login">Loading Bery Biz…</main>;
+  if (loading) return <main className="login">{tr('Loading Bery Biz…')}</main>;
   if (!session) return <main className="login login-screen">
     <div className="login-layout">
       <div className="login-brand">
         <div className="login-wordmark"><span className="login-mark" aria-hidden="true">B</span> Bery Biz</div>
         <div className="login-art" aria-hidden="true"><i /><i /><i /></div>
-        <span className="login-brand-caption">{outletLogin ? 'Outlet operations' : 'Factory operations'}</span>
+        <span className="login-brand-caption">{tr(outletLogin ? 'Outlet operations' : 'Factory operations')}</span>
       </div>
       <section className="sign-in" aria-labelledby="sign-in-title">
-        <h1 id="sign-in-title">{outletLogin ? 'Outlet sign in' : 'Sign in'}</h1>
+        <div className="login-lang-row"><LanguageSwitch /></div>
+        <h1 id="sign-in-title">{tr(outletLogin ? 'Outlet sign in' : 'Sign in')}</h1>
         <form onSubmit={signIn}>
-          <label htmlFor="login-email">Email address</label>
+          <label htmlFor="login-email">{tr('Email address')}</label>
           <input id="login-email" type="email" autoComplete="username" required value={email} onChange={(event) => setEmail(event.target.value)} />
-          <label htmlFor="login-password">Password</label>
+          <label htmlFor="login-password">{tr('Password')}</label>
           <PasswordInput id="login-password" autoComplete="current-password" required value={password}
             onChange={(event) => setPassword(event.target.value)} />
-          {error && <p className="error" role="alert">{error}</p>}
-          <button type="submit" className="login-submit" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
+          {error && <p className="error" role="alert">{translateMessage(error)}</p>}
+          <button type="submit" className="login-submit" disabled={busy}>{tr(busy ? 'Signing in…' : 'Sign in')}</button>
         </form>
       </section>
     </div>
@@ -508,27 +533,27 @@ function App() {
 
   const admin = session.user.role === 'admin';
   const sidebarVisible = compact ? menuOpen : desktopSidebarOpen;
-  const accountRole = admin ? 'Super Admin' : session.user.role === 'outlet' ? 'Outlet' : 'Team Member';
+  const accountRole = tr(admin ? 'Super Admin' : session.user.role === 'outlet' ? 'Outlet' : 'Team Member');
   const link = session.navigation.flatMap((module) => module.links).find((item) => item.id === page);
   const salesLinks = session.navigation.find((module) => module.id === 'sales')?.links ?? [];
   const allLinks = session.navigation.filter((module) => module.id !== 'sales').flatMap((module) => module.links)
     .filter((item) => item.id !== 'workspace.overview' && item.id !== 'workspace.shift');
-  const sidebarLinks = new Map(allLinks.map((item) => [item.id, { ...item, label: sidebarLabels[item.id] ?? item.label }]));
+  const sidebarLinks = new Map(allLinks.map((item) => [item.id, { ...item, label: tr(sidebarLabels[item.id] ?? item.label) }]));
   if (admin) {
-    sidebarLinks.set('dashboard', { id: 'dashboard', label: 'Dashboard' });
-    sidebarLinks.set('team', { id: 'team', label: 'Team Management' });
-    sidebarLinks.set('access', { id: 'access', label: 'Access Control' });
+    sidebarLinks.set('dashboard', { id: 'dashboard', label: tr('Dashboard') });
+    sidebarLinks.set('team', { id: 'team', label: tr('Team Management') });
+    sidebarLinks.set('access', { id: 'access', label: tr('Access Control') });
   }
   if (salesLinks.length) {
-    sidebarLinks.set('sales', { id: (salesLinks.find((item) => item.id === page) ?? salesLinks[0]).id, label: 'Sales & Billing' });
+    sidebarLinks.set('sales', { id: (salesLinks.find((item) => item.id === page) ?? salesLinks[0]).id, label: tr('Sales & Billing') });
   }
   const groups = session.user.role === 'outlet' ? [['Outlet Workspace', [...sidebarLinks.keys()]]] : [
     ...sidebarGroups,
     ['More', [...sidebarLinks.keys()].filter((id) => !sidebarGroups.some(([, ids]) => ids.includes(id)))],
   ];
-  const salesNavigation = salesLinks.length > 1 && <nav className="team-views" aria-label="Sales views">
+  const salesNavigation = salesLinks.length > 1 && <nav className="team-views" aria-label={tr('Sales views')}>
     {salesLinks.map((item) => <button key={item.id} type="button" aria-pressed={page === item.id}
-      onClick={() => navigate(item.id)}>{item.id === 'sales.billing' ? 'Bills' : item.id === 'sales.returns' ? 'Returns' : item.label}</button>)}
+      onClick={() => navigate(item.id)}>{tr(item.id === 'sales.billing' ? 'Bills' : item.id === 'sales.returns' ? 'Returns' : item.label)}</button>)}
   </nav>;
   function navigate(id, view) {
     const tabKeys = {
@@ -548,35 +573,38 @@ function App() {
   return <div className={sidebarVisible ? 'shell' : 'shell sidebar-hidden'}>
     <header className="topbar">
       <div className="topbar-start">
-        <button type="button" className="sidebar-toggle" aria-label={sidebarVisible ? 'Close sidebar' : 'Open sidebar'} aria-expanded={sidebarVisible} aria-controls="sidebar" onClick={() => {
+        <button type="button" className="sidebar-toggle" aria-label={tr(sidebarVisible ? 'Close sidebar' : 'Open sidebar')} aria-expanded={sidebarVisible} aria-controls="sidebar" onClick={() => {
           if (compact) setMenuOpen((open) => !open);
           else setDesktopSidebarOpen((open) => !open);
         }}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" /></svg></button>
       </div>
-      <details className="account-menu" onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
-      }} onKeyDown={(event) => {
-        if (event.key === 'Escape' && event.currentTarget.open) {
-          event.currentTarget.open = false;
-          event.currentTarget.querySelector('summary').focus();
-        }
-      }}>
-        <summary aria-label="Signed-in account">
-          <span className="account-avatar" aria-hidden="true">{initials(session.user.name)}</span>
-          <span className="account-chevron" aria-hidden="true" />
-        </summary>
-        <div className="account-panel">
-          <div className="account-identity">
+      <div className="topbar-end">
+        <LanguageSwitch />
+        <details className="account-menu" onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+        }} onKeyDown={(event) => {
+          if (event.key === 'Escape' && event.currentTarget.open) {
+            event.currentTarget.open = false;
+            event.currentTarget.querySelector('summary').focus();
+          }
+        }}>
+          <summary aria-label={tr('Signed-in account')}>
             <span className="account-avatar" aria-hidden="true">{initials(session.user.name)}</span>
-            <div><strong>{session.user.name}</strong>{session.user.name !== accountRole && <small>{accountRole}</small>}
-              <p>{session.user.email ?? 'Sign in again to show your email.'}</p>
+            <span className="account-chevron" aria-hidden="true" />
+          </summary>
+          <div className="account-panel">
+            <div className="account-identity">
+              <span className="account-avatar" aria-hidden="true">{initials(session.user.name)}</span>
+              <div><strong>{session.user.name}</strong>{session.user.name !== accountRole && <small>{accountRole}</small>}
+                <p>{session.user.email ?? tr('Sign in again to show your email.')}</p>
+              </div>
             </div>
+            <button type="button" onClick={signOut}>{tr('Sign out')}</button>
           </div>
-          <button type="button" onClick={signOut}>Sign out</button>
-        </div>
-      </details>
+        </details>
+      </div>
     </header>
-    {compact && sidebarVisible && <button type="button" className="mobile-sidebar-backdrop" aria-label="Close sidebar"
+    {compact && sidebarVisible && <button type="button" className="mobile-sidebar-backdrop" aria-label={tr('Close sidebar')}
       onClick={() => { setMenuOpen(false); document.querySelector('.sidebar-toggle')?.focus(); }} />}
     <aside id="sidebar" className={sidebarVisible ? 'sidebar open' : 'sidebar'} hidden={!sidebarVisible}
       onKeyDown={(event) => {
@@ -589,18 +617,18 @@ function App() {
         <span className="brand-icon" aria-hidden="true">B</span>
         <div className="sidebar-brand-text"><strong>Bery Biz</strong><small>{accountRole}</small></div>
       </div>
-      <nav aria-label="Sidebar">
+      <nav aria-label={tr('Sidebar')}>
         {groups.map(([title, ids]) => {
           const links = ids.map((id) => sidebarLinks.get(id)).filter(Boolean);
-          return links.length > 0 && <div key={title} className="sidebar-group" role="group" aria-label={title}>
-            <p className="sidebar-group-title" aria-hidden="true">{title}</p>
+          return links.length > 0 && <div key={title} className="sidebar-group" role="group" aria-label={tr(title)}>
+            <p className="sidebar-group-title" aria-hidden="true">{tr(title)}</p>
             {links.map((item) => nav(item.id, item.label))}
           </div>;
         })}
       </nav>
     </aside>
     <main className="content">
-      {error && <p className="error" role="alert">{error}</p>}
+      {error && <p className="error" role="alert">{translateMessage(error)}</p>}
       {admin && page === 'dashboard' ? <Dashboard api={api} onNavigate={navigate} />
         : link?.id === 'personal.dashboard' && session.user.role === 'member'
         ? <MemberDashboard api={api} user={session.user} onOpenTasks={() => navigate('tasks.management')} />
@@ -660,9 +688,9 @@ function App() {
           canCreate={admin || session.user.permissions?.[link.id]?.includes('create')}
           canEdit={admin || session.user.permissions?.[link.id]?.includes('edit')}
           canDelete={admin || session.user.permissions?.[link.id]?.includes('delete')} />
-        : <><PageHeader title="Your workspace" /><section className="card"><p>No sidebar links are assigned to your account yet.</p></section></>}
+        : <><PageHeader title={tr('Your workspace')} /><section className="card"><p>{tr('No sidebar links are assigned to your account yet.')}</p></section></>}
     </main>
   </div>;
 }
 
-createRoot(document.getElementById('root')).render(<App />);
+createRoot(document.getElementById('root')).render(<LanguageProvider><App /></LanguageProvider>);

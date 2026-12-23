@@ -10,6 +10,7 @@ import BillPhoto from './BillPhoto.jsx';
 import { apiUrl } from '../api.js';
 import { formatMaterialDate } from './materialDate.js';
 import { readView, saveView } from '../viewStorage.js';
+import { useLanguage, trStatic } from '../i18n/index.jsx';
 
 const number = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 8 });
 const money = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' });
@@ -24,6 +25,7 @@ function SelectField({ choices, ...props }) {
 }
 
 function ProductForm({ data, product, saving, onSave, onClose }) {
+  const { tr } = useLanguage();
   const [selectionError, setSelectionError] = useState('');
   const [draft, setDraft] = useState({
     name: product?.name ?? '', category: product?.category ?? '', unit: product?.unit ?? '', minimum: product?.minimum ?? '0',
@@ -44,61 +46,62 @@ function ProductForm({ data, product, saving, onSave, onClose }) {
   }}>
     <div className="dialog-body">
       <div className="fields">
-      <label>Product name<input required maxLength="120" value={draft.name} onChange={(event) => change('name', event.target.value)} /></label>
-      <SelectField label="Category" placeholder="Select a category" value={custom ? '__custom' : draft.category} onChange={(value) => {
+      <label>{tr('Product name')}<input required maxLength="120" value={draft.name} onChange={(event) => change('name', event.target.value)} /></label>
+      <SelectField label={tr('Category')} placeholder={tr('Select a category')} value={custom ? '__custom' : draft.category} onChange={(value) => {
         setCustom(value === '__custom');
         change('category', value === '__custom' ? '' : value);
-      }} choices={[...data.categories, { id: '__custom', name: 'Custom category' }]} />
-      {custom && <label>Custom category<input required maxLength="60" value={draft.category} onChange={(event) => change('category', event.target.value)} /></label>}
+      }} choices={[...data.categories, { id: '__custom', name: tr('Custom category') }]} />
+      {custom && <label>{tr('Custom category')}<input required maxLength="60" value={draft.category} onChange={(event) => change('category', event.target.value)} /></label>}
       </div>
       <fieldset className="material-product-settings">
-        <legend>Stock settings</legend>
+        <legend>{tr('Stock settings')}</legend>
         <div className="fields">
-          {product ? <label>Stock unit
+          {product ? <label>{tr('Stock unit')}
             <span className="material-locked-unit">
               <input value={draft.unit} disabled />
               <span aria-hidden="true" />
             </span>
-          </label> : <SelectField label="Stock unit" placeholder="Select a unit" choices={data.units.map((id) => ({ id, name: data.unitLabels?.[id] ?? id }))}
+          </label> : <SelectField label={tr('Stock unit')} placeholder={tr('Select a unit')} choices={data.units.map((id) => ({ id, name: data.unitLabels?.[id] ?? id }))}
             value={draft.unit} onChange={(value) => change('unit', value)} />}
-          <label>Low-stock threshold<input type="number" required min="0" step=".001" value={draft.minimum}
+          <label>{tr('Low-stock threshold')}<input type="number" required min="0" step=".001" value={draft.minimum}
             onChange={(event) => change('minimum', event.target.value)} /></label>
           {draft.unit === 'Nos' && <>
-            <label>Volume per piece (ml, optional)<input type="number" min=".001" max="1000000" step=".001"
-              placeholder="e.g. 5000 for a 5 L can" value={draft.packMl}
+            <label>{tr('Volume per piece (ml, optional)')}<input type="number" min=".001" max="1000000" step=".001"
+              placeholder={tr('e.g. 5000 for a 5 L can')} value={draft.packMl}
               onChange={(event) => change('packMl', event.target.value)} /></label>
-            <label>Weight per piece (g, optional)<input type="number" min=".001" max="1000000" step=".001"
-              placeholder="e.g. 5000 for a 5 kg pack" value={draft.packGrams}
+            <label>{tr('Weight per piece (g, optional)')}<input type="number" min=".001" max="1000000" step=".001"
+              placeholder={tr('e.g. 5000 for a 5 kg pack')} value={draft.packGrams}
               onChange={(event) => change('packGrams', event.target.value)} /></label>
           </>}
         </div>
       </fieldset>
     </div>
-    {selectionError && <p className="error dialog-error" role="alert">{selectionError}</p>}
+    {selectionError && <p className="error dialog-error" role="alert">{tr(selectionError)}</p>}
     <div className="actions dialog-footer">
-      <button type="button" onClick={onClose} disabled={saving}>Cancel</button>
-      <button type="submit" className="primary" disabled={saving}>{saving ? 'Saving...' : 'Save product'}</button>
+      <button type="button" onClick={onClose} disabled={saving}>{tr('Cancel')}</button>
+      <button type="submit" className="primary" disabled={saving}>{saving ? tr('Saving...') : tr('Save product')}</button>
     </div>
   </form>;
 }
 
 function ContactFields({ title, details, onChange, driver = false, namePicker, onCancelName }) {
+  const { tr } = useLanguage();
   return <fieldset className="material-contact"><legend>{title}</legend>
     <div className="fields">
       {details.selection === 'external' ? <div className="contact-name-entry">
-        <label>{driver ? 'Driver name' : 'Supplier name'}
+        <label>{driver ? tr('Driver name') : tr('Supplier name')}
           <span className="dropdown-control">
-            <input required maxLength="120" autoComplete="off" placeholder="Enter name" value={details.name}
+            <input required maxLength="120" autoComplete="off" placeholder={tr('Enter name')} value={details.name}
               onChange={(event) => onChange('name', event.target.value)} />
-            <button type="button" className="dropdown-clear" aria-label="Back to saved contacts"
-              title="Back to saved contacts" onClick={onCancelName}>&times;</button>
+            <button type="button" className="dropdown-clear" aria-label={tr('Back to saved contacts')}
+              title={tr('Back to saved contacts')} onClick={onCancelName}>&times;</button>
           </span>
         </label>
       </div> : namePicker}
       <MobileNumberField key={details.selection} value={details.number} onChange={(value) => onChange('number', value)} />
       {driver
-        ? <label>Vehicle number<input required maxLength="35" value={details.vehicle} onChange={(event) => onChange('vehicle', event.target.value)} /></label>
-        : <label>Address<input required maxLength="350" value={details.address} onChange={(event) => onChange('address', event.target.value)} /></label>}
+        ? <label>{tr('Vehicle number')}<input required maxLength="35" value={details.vehicle} onChange={(event) => onChange('vehicle', event.target.value)} /></label>
+        : <label>{tr('Address')}<input required maxLength="350" value={details.address} onChange={(event) => onChange('address', event.target.value)} /></label>}
     </div>
   </fieldset>;
 }
@@ -125,7 +128,7 @@ async function loadPurchaseContacts(api, drivers) {
       const driver = details?.memberId ? byId.get(details.memberId) : byName.get(driverName);
       if (driver && !saved.has(driver.id)) saved.set(driver.id, details);
       const externalId = 'saved-driver:' + (details?.memberId || driverName);
-      if (!driver && driverName && !details.masterId && !byName.has(driverName) && !external.has(externalId)) {
+      if (!driver && driverName && !details.masterId && !byName.get(driverName) && !external.has(externalId)) {
         external.set(externalId, { id: externalId, name: details.name, purchasePhone: details.number, vehicle: details.vehicle });
       }
     }
@@ -140,6 +143,7 @@ async function loadPurchaseContacts(api, drivers) {
 }
 
 function MovementForm({ api, admin, data, purchase, entry, saving, onClose, onSave, draftRef }) {
+  const { tr, translateMessage } = useLanguage();
   const [hiddenContacts, setHiddenContacts] = useState(() => {
     try {
       const saved = JSON.parse(window.localStorage.getItem('bery-biz:hidden-purchase-contacts'));
@@ -196,7 +200,7 @@ function MovementForm({ api, admin, data, purchase, entry, saving, onClose, onSa
         return team.filter((member) => member.role === 'driver');
       })
       .catch((failure) => {
-        if (active) setDriversError('Could not load team drivers. ' + failure.message);
+        if (active) setDriversError({ key: 'Could not load team drivers.', detail: failure.message });
         return [];
       })
       .then(async (items) => {
@@ -216,7 +220,7 @@ function MovementForm({ api, admin, data, purchase, entry, saving, onClose, onSa
           contacts.suppliers = [...suppliers, ...contacts.suppliers.filter((item) => !suppliers.some((saved) => sameContact(saved, item)))];
           contacts.drivers = [...drivers, ...contacts.drivers];
         } catch (failure) {
-          if (active) setDriversError('Could not load master contacts. ' + failure.message);
+          if (active) setDriversError({ key: 'Could not load master contacts.', detail: failure.message });
         }
         if (active) {
           setDrivers(contacts.drivers);
@@ -324,55 +328,57 @@ function MovementForm({ api, admin, data, purchase, entry, saving, onClose, onSa
     <div className="dialog-body material-form">
       {purchase ? <>
         <div className="fields">
-          <ContactFields title="Party / supplier" details={party}
+          <ContactFields title={tr('Party / supplier')} details={party}
             onCancelName={() => chooseSupplier('')}
             onChange={(field, value) => setParty((current) => ({ ...current, [field]: value }))}
-            namePicker={<><SelectField label="Supplier name" value={party.selection} onChange={chooseSupplier} disabled={driversLoading || pending}
+            namePicker={<><SelectField label={tr('Supplier name')} value={party.selection} onChange={chooseSupplier} disabled={driversLoading || pending}
               onClear={() => chooseSupplier('')}
-              placeholder={driversLoading ? 'Loading suppliers...' : 'Select a supplier'}
-              choices={[...suppliers.filter((item) => !hiddenContacts.includes(item.id)).map((item) => ({
+              placeholder={driversLoading ? tr('Loading suppliers...') : tr('Select a supplier')}
+              choices={[...suppliers.filter((item) => !hiddenContacts.includes(item.id) || item.id === party.selection).map((item) => ({
                 ...item, onRemove: item.masterId ? undefined : () => hideContact(item.id, item.id === party.selection ? chooseSupplier : undefined),
-              })), { id: 'external', name: '+ New supplier' }]} />
+              })), { id: 'external', name: tr('+ New supplier') }]} />
             </>} />
-          <ContactFields title="Driver" details={driver} driver
+          <ContactFields title={tr('Driver')} details={driver} driver
             onCancelName={() => chooseDriver('')}
             onChange={(field, value) => setDriver((current) => ({ ...current, [field]: value }))}
             namePicker={<>
-              <SelectField label="Driver name" value={driver.selection} onChange={chooseDriver} disabled={driversLoading || pending}
+              <SelectField label={tr('Driver name')} value={driver.selection} onChange={chooseDriver} disabled={driversLoading || pending}
                 onClear={() => chooseDriver('')}
-                placeholder={driversLoading ? 'Loading drivers...' : 'Select a driver'}
+                placeholder={driversLoading ? tr('Loading drivers...') : tr('Select a driver')}
                 choices={[...drivers.filter((item) => !hiddenContacts.includes(item.id) || item.id === driver.selection).map((item) => ({
                   ...item, onRemove: item.masterId ? undefined : () => hideContact(item.id, item.id === driver.selection ? chooseDriver : undefined),
-                })), { id: 'external', name: '+ New driver' }]} />
-              {driversError && <p className="error" role="alert">{driversError}</p>}
+                })), { id: 'external', name: tr('+ New driver') }]} />
+              {driversError && <p className="error" role="alert">{typeof driversError === 'string'
+                ? tr(driversError)
+                : tr(driversError.key) + ' ' + translateMessage(driversError.detail)}</p>}
             </>} />
-          <label>Delivery address<input required maxLength="350" value={address} onChange={(event) => setAddress(event.target.value)} /></label>
-          <Dropdown label="Payment mode" placeholder="Select a payment mode" value={paymentMode} disabled={pending}
-            options={data.paymentModes.map((mode) => ({ value: mode, label: mode }))}
+          <label>{tr('Delivery address')}<input required maxLength="350" value={address} onChange={(event) => setAddress(event.target.value)} /></label>
+          <Dropdown label={tr('Payment mode')} placeholder={tr('Select a payment mode')} value={paymentMode} disabled={pending}
+            options={data.paymentModes.map((mode) => ({ value: mode, label: tr(mode) }))}
             onChange={(mode) => { setPaymentMode(mode); setSelectionError(''); }} />
           {paymentMode && paymentMode !== 'Credit' && <>
             {accountId === '__new__' ? <div className="contact-name-entry">
-              <label>Payment account
+              <label>{tr('Payment account')}
                 <span className="dropdown-control">
-                  <input required maxLength="100" autoComplete="off" placeholder={paymentMode === 'Cash' ? 'e.g. Cash' : 'e.g. Company Bank'}
+                  <input required maxLength="100" autoComplete="off" placeholder={paymentMode === 'Cash' ? tr('e.g. Cash') : tr('e.g. Company Bank')}
                     value={newAccount.name} onChange={(event) => {
                       setSelectionError('');
                       setNewAccount((current) => ({ ...current, name: event.target.value }));
                     }} />
-                  <button type="button" className="dropdown-clear" aria-label="Back to saved accounts"
-                    title="Back to saved accounts" onClick={() => { setAccountId(''); setSelectionError(''); }}>&times;</button>
+                  <button type="button" className="dropdown-clear" aria-label={tr('Back to saved accounts')}
+                    title={tr('Back to saved accounts')} onClick={() => { setAccountId(''); setSelectionError(''); }}>&times;</button>
                 </span>
               </label>
-              <Dropdown label="Account type" value={newAccount.type} disabled={pending}
-                options={['Cash', 'Company Bank', 'Personal Bank'].map((type) => ({ value: type, label: type }))}
+              <Dropdown label={tr('Account type')} value={newAccount.type} disabled={pending}
+                options={['Cash', 'Company Bank', 'Personal Bank'].map((type) => ({ value: type, label: tr(type) }))}
                 onChange={(type) => setNewAccount((current) => ({ ...current, type }))} />
-              {newAccount.type === 'Personal Bank' && <label>Partner name
+              {newAccount.type === 'Personal Bank' && <label>{tr('Partner name')}
                 <input required maxLength="100" value={newAccount.partner ?? ''}
                   onChange={(event) => setNewAccount((current) => ({ ...current, partner: event.target.value }))} />
               </label>}
-            </div> : <Dropdown label="Payment account" value={accountId} disabled={pending}
-              placeholder={paymentAccounts.length ? 'Select account' : 'Select or add an account'}
-              options={[...paymentAccounts.map(({ id, name }) => ({ value: id, label: name })), { value: '__new__', label: '+ New account' }]}
+            </div> : <Dropdown label={tr('Payment account')} value={accountId} disabled={pending}
+              placeholder={paymentAccounts.length ? tr('Select account') : tr('Select or add an account')}
+              options={[...paymentAccounts.map(({ id, name }) => ({ value: id, label: name })), { value: '__new__', label: tr('+ New account') }]}
               onChange={(value) => {
                 setAccountId(value);
                 setSelectionError('');
@@ -380,16 +386,16 @@ function MovementForm({ api, admin, data, purchase, entry, saving, onClose, onSa
                   setNewAccount((current) => ({ ...current, type: paymentMode === 'Cash' ? 'Cash' : 'Company Bank' }));
                 }
               }} />}
-            {accountError && <p role="alert" className="error">{accountError}</p>}
+            {accountError && <p role="alert" className="error">{translateMessage(accountError)}</p>}
           </>}
         </div>
         {hiddenContacts.length > 0 && <button type="button" className="contact-picker-hide" disabled={pending}
-          onClick={() => updateHiddenContacts([])}>Restore hidden contacts</button>}
+          onClick={() => updateHiddenContacts([])}>{tr('Restore hidden contacts')}</button>}
       </> : <div className="fields">
-        <SelectField label="Reason" placeholder="Select a reason" choices={data.usageReasons} value={reason} onChange={setReason} />
-        <label>Reference / note<input maxLength="350" value={note} onChange={(event) => setNote(event.target.value)} /></label>
+        <SelectField label={tr('Reason')} placeholder={tr('Select a reason')} choices={data.usageReasons.map((item) => ({ id: item, name: tr(item) }))} value={reason} onChange={setReason} />
+        <label>{tr('Reference / note')}<input maxLength="350" value={note} onChange={(event) => setNote(event.target.value)} /></label>
       </div>}
-      <fieldset className="material-lines"><legend>{purchase ? 'Purchase items' : 'Products'}</legend>
+      <fieldset className="material-lines"><legend>{purchase ? tr('Purchase items') : tr('Products')}</legend>
         {lines.map((line, index) => {
           const product = data.products.find((item) => item.id === line.productId);
           const choices = unitGroups.find((group) => group.includes(product?.unit)) ?? [];
@@ -397,41 +403,41 @@ function MovementForm({ api, admin, data, purchase, entry, saving, onClose, onSa
           const stockQuantity = product && product.quantity * (unitScale[product.unit] ?? 1) / (unitScale[line.unit] ?? 1);
           const stockHintId = 'stock-available-' + line.key;
           return <div className="material-line" key={line.key}>
-            <Dropdown label="Product" placeholder="Select a product" value={line.productId} disabled={pending}
+            <Dropdown label={tr('Product')} placeholder={tr('Select a product')} value={line.productId} disabled={pending}
               options={data.products.map((item) => ({ value: item.id, label: item.name }))}
               onChange={(value) => changeLine(line.key, 'productId', value)} />
-            <Dropdown label="Unit" placeholder="Select a unit" value={line.unit} disabled={!product || pending || choices.length === 1 || !data.unitConversion}
+            <Dropdown label={tr('Unit')} placeholder={tr('Select a unit')} value={line.unit} disabled={!product || pending || choices.length === 1 || !data.unitConversion}
               options={choices.map((unit) => ({ value: unit, label: unit }))}
               onChange={(value) => changeLine(line.key, 'unit', value)} />
-            <label>Quantity
+            <label>{tr('Quantity')}
               <input required type="number" min={step} step={step} value={line.quantity}
                 aria-describedby={!purchase && product ? stockHintId : undefined}
                 onChange={(event) => changeLine(line.key, 'quantity', event.target.value)} />
             </label>
             {!purchase && product && <small className="material-stock-hint" id={stockHintId}>
-              In stock: <strong>{number.format(stockQuantity)} {line.unit || product.unit}</strong>
+              {tr('In stock:')} <strong>{number.format(stockQuantity)} {line.unit || product.unit}</strong>
             </small>}
             {purchase && <>
-              <label>Rate per {line.unit || 'unit'} (₹)<input required type="number" min="0" step=".01" value={line.rate} onChange={(event) => changeLine(line.key, 'rate', event.target.value)} /></label>
-              <ExpiryCalendar value={line.expiry} disabled={pending} onChange={(value) => changeLine(line.key, 'expiry', value)} />
+              <label>{tr('Rate per {unit} (₹)', { unit: line.unit || tr('unit') })}<input required type="number" min="0" step=".01" value={line.rate} onChange={(event) => changeLine(line.key, 'rate', event.target.value)} /></label>
+              <ExpiryCalendar label={tr('Expiry date')} value={line.expiry} disabled={pending} onChange={(value) => changeLine(line.key, 'expiry', value)} />
             </>}
-            {lines.length > 1 && <IconActionButton action="delete" label={'Remove product line ' + (index + 1)} disabled={pending} onClick={() => setLines((current) => current.filter((item) => item.key !== line.key))} />}
+            {lines.length > 1 && <IconActionButton action="delete" label={tr('Remove product line {n}', { n: index + 1 })} disabled={pending} onClick={() => setLines((current) => current.filter((item) => item.key !== line.key))} />}
           </div>;
         })}
-        <button type="button" disabled={pending || lines.length >= 50} onClick={() => setLines((current) => [...current, { ...blankLine, key: crypto.randomUUID() }])}>+ Add product line</button>
-        {selectionError && <p className="error" role="alert">{selectionError}</p>}
+        <button type="button" disabled={pending || lines.length >= 50} onClick={() => setLines((current) => [...current, { ...blankLine, key: crypto.randomUUID() }])}>{tr('+ Add product line')}</button>
+        {selectionError && <p className="error" role="alert">{tr(selectionError)}</p>}
       </fieldset>
       {purchase && <BillPhoto file={file} onChange={setFile} disabled={pending} />}
       {entry?.hasPhoto && !file && <div className="actions">
-        <a href={apiUrl('/api/materials/purchases/' + entry.id + '/photo')} target="_blank" rel="noreferrer">View existing bill</a>
-        <label className="check"><input type="checkbox" checked={keepPhoto} onChange={(event) => setKeepPhoto(event.target.checked)} /> Keep existing bill</label>
+        <a href={apiUrl('/api/materials/purchases/' + entry.id + '/photo')} target="_blank" rel="noreferrer">{tr('View existing bill')}</a>
+        <label className="check"><input type="checkbox" checked={keepPhoto} onChange={(event) => setKeepPhoto(event.target.checked)} /> {tr('Keep existing bill')}</label>
       </div>}
-      {photoError && <p className="error" role="alert">{photoError}</p>}
+      {photoError && <p className="error" role="alert">{tr(photoError)}</p>}
     </div>
     <div className="actions dialog-footer">
-      {purchase && <div className="material-total"><span>Purchase total</span><strong>{money.format(total)}</strong></div>}
-      <button type="button" disabled={pending} onClick={onClose}>Cancel</button>
-      <button type="submit" className="primary" disabled={pending}>{pending ? 'Saving...' : entry ? 'Save changes' : purchase ? 'Record purchase' : 'Record stock out'}</button>
+      {purchase && <div className="material-total"><span>{tr('Purchase total')}</span><strong>{money.format(total)}</strong></div>}
+      <button type="button" disabled={pending} onClick={onClose}>{tr('Cancel')}</button>
+      <button type="submit" className="primary" disabled={pending}>{pending ? tr('Saving...') : entry ? tr('Save changes') : purchase ? tr('Record purchase') : tr('Record stock out')}</button>
     </div>
   </form>;
 }
@@ -439,6 +445,7 @@ function MovementForm({ api, admin, data, purchase, entry, saving, onClose, onSa
 const ledgerKindLabel = { purchase: 'Purchase', production: 'Production batch', usage: 'Manual stock out' };
 
 function Ledger({ api, product, onEdit, onDelete }) {
+  const { tr, translateMessage } = useLanguage();
   const [result, setResult] = useState(null);
   const [error, setError] = useState('');
   useEffect(() => {
@@ -454,36 +461,36 @@ function Ledger({ api, product, onEdit, onDelete }) {
   const showActions = Boolean(onEdit || onDelete);
 
   return <div className="dialog-body material-ledger-body">
-    {error ? <p className="error" role="alert">{error}</p> : !result ? <p role="status">Loading ledger…</p> :
-      !result.length ? <p className="muted">No stock movements yet.</p> : <>
+    {error ? <p className="error" role="alert">{translateMessage(error)}</p> : !result ? <p role="status">{tr('Loading ledger…')}</p> :
+      !result.length ? <p className="muted">{tr('No stock movements yet.')}</p> : <>
         <div className="material-ledger-summary">
-          <div><span>Total received</span><strong className="is-in">+{number.format(received)} {product.unit}</strong></div>
-          <div><span>Total stock out</span><strong className="is-out">-{number.format(stockOut)} {product.unit}</strong></div>
-          <div><span>Current in stock</span><strong>{number.format(currentBalance)} {product.unit}</strong></div>
+          <div><span>{tr('Total received')}</span><strong className="is-in">+{number.format(received)} {product.unit}</strong></div>
+          <div><span>{tr('Total stock out')}</span><strong className="is-out">-{number.format(stockOut)} {product.unit}</strong></div>
+          <div><span>{tr('Current in stock')}</span><strong>{number.format(currentBalance)} {product.unit}</strong></div>
         </div>
         <div className="material-table-wrap">
           <table className="material-table material-ledger-table">
-            <thead><tr><th>Date</th><th>Movement &amp; destination</th><th>Recorded by</th><th>Change</th><th>Balance</th>
-              {showActions && <th>Actions</th>}</tr></thead>
+            <thead><tr><th>{tr('Date')}</th><th>{tr('Movement & destination')}</th><th>{tr('Recorded by')}</th><th>{tr('Change')}</th><th>{tr('Balance')}</th>
+              {showActions && <th>{tr('Actions')}</th>}</tr></thead>
             <tbody>{result.map((row) => {
               const kind = row.kind ?? (row.usageId ? 'usage' : row.quantity > 0 ? 'purchase' : 'production');
-              const destination = row.destination || (kind === 'usage' ? `Reason: ${row.reason}` : row.reason);
+              const destination = row.destination || (kind === 'usage' ? tr('Reason: {reason}', { reason: row.reason }) : row.reason);
               return <tr key={row.id}>
                 <td className="material-ledger-date">
                   <strong>{formatMaterialDate(row.date)}</strong>
                   <small>{timeLabel.format(new Date(row.date))}</small>
                 </td>
                 <td className="material-ledger-detail">
-                  <span className="material-ledger-badge" data-kind={kind}>{ledgerKindLabel[kind] ?? row.reason}</span>
+                  <span className="material-ledger-badge" data-kind={kind}>{tr(ledgerKindLabel[kind] ?? row.reason)}</span>
                   <strong>{destination}</strong>
-                  {row.note && <small>Note: {row.note}</small>}
+                  {row.note && <small>{tr('Note:')} {row.note}</small>}
                 </td>
                 <td className="material-ledger-actor">{row.actor}</td>
                 <td><span className={row.quantity > 0 ? 'material-ledger-change is-in' : 'material-ledger-change is-out'}>
                   {row.quantity > 0 ? '+' : ''}{number.format(row.quantity)} {product.unit}
                 </span></td>
                 <td className="material-ledger-balance"><strong>{number.format(row.balance)} {product.unit}</strong></td>
-                {showActions && <td className="material-ledger-actions">{row.usageId && <MaterialActions label="stock-out entry"
+                {showActions && <td className="material-ledger-actions">{row.usageId && <MaterialActions label={tr('stock-out entry')}
                   onEdit={onEdit ? () => onEdit(row.usageId) : undefined}
                   onDelete={onDelete ? () => onDelete(row.usageId) : undefined} />}</td>}
               </tr>;
@@ -498,8 +505,8 @@ export function purchaseTotal(entry) {
   return entry.lines.reduce((sum, line) => sum + Math.round(line.quantity * line.rate * 100), 0) / 100;
 }
 
-function displayBatchNumber(index, suppliedNumber) {
-  return suppliedNumber || (index >= 0 ? 'Batch ' + String(index + 1).padStart(3, '0') : '—');
+function displayBatchNumber(index, suppliedNumber, tr = trStatic) {
+  return suppliedNumber || (index >= 0 ? tr('Batch {num}', { num: String(index + 1).padStart(3, '0') }) : '—');
 }
 
 async function readStockWithExpiry(api) {
@@ -551,36 +558,39 @@ async function readStockWithExpiry(api) {
 }
 
 function PurchaseDetails({ entry, products }) {
+  const { tr } = useLanguage();
   return <div className="dialog-body material-purchase-details">
     <dl>
-      <div><dt>Date</dt><dd>{formatMaterialDate(entry.date)} &middot; {timeLabel.format(new Date(entry.date))}</dd></div>
-      {entry.actor && <div><dt>Recorded by</dt><dd>{entry.actor}</dd></div>}
-      <div><dt>Supplier</dt><dd>{entry.party.name}<small>{entry.party.number}</small><small>{entry.party.address}</small></dd></div>
-      <div><dt>Driver</dt><dd>{entry.driver.name}<small>{entry.driver.number}</small><small>Vehicle {entry.driver.vehicle}</small></dd></div>
-      <div><dt>Delivery address</dt><dd>{entry.address}</dd></div>
-      <div><dt>Payment mode</dt><dd>{entry.paymentMode}</dd></div>
+      <div><dt>{tr('Date')}</dt><dd>{formatMaterialDate(entry.date)} &middot; {timeLabel.format(new Date(entry.date))}</dd></div>
+      {entry.actor && <div><dt>{tr('Recorded by')}</dt><dd>{entry.actor}</dd></div>}
+      <div><dt>{tr('Supplier')}</dt><dd>{entry.party.name}<small>{entry.party.number}</small><small>{entry.party.address}</small></dd></div>
+      <div><dt>{tr('Driver')}</dt><dd>{entry.driver.name}<small>{entry.driver.number}</small><small>{tr('Vehicle')} {entry.driver.vehicle}</small></dd></div>
+      <div><dt>{tr('Delivery address')}</dt><dd>{entry.address}</dd></div>
+      <div><dt>{tr('Payment mode')}</dt><dd>{tr(entry.paymentMode)}</dd></div>
     </dl>
     <div className="material-table-wrap">
       <table className="material-table">
-        <thead><tr><th>Product</th><th>Quantity</th><th>Rate</th><th>Expiry</th></tr></thead>
+        <thead><tr><th>{tr('Product')}</th><th>{tr('Quantity')}</th><th>{tr('Rate')}</th><th>{tr('Expiry')}</th></tr></thead>
         <tbody>{entry.lines.map((line, index) => <tr key={index}>
           <td>{line.name}<small>{displayBatchNumber(
             products.find((product) => product.id === line.productId)?.batches?.findIndex((batch) => batch.id === entry.id + '-' + index) ?? -1,
             line.batchNumber,
+            tr,
           )}</small></td><td>{number.format(line.quantity)} {line.unit}</td>
-          <td>{money.format(line.rate)} per {line.unit}</td>
+          <td>{money.format(line.rate)} {tr('per')} {line.unit}</td>
           <td>{line.expiry ? formatMaterialDate(line.expiry) : '—'}</td>
         </tr>)}</tbody>
       </table>
     </div>
     <div className="heading">
-      <strong>Total {money.format(purchaseTotal(entry))}</strong>
-      {entry.hasPhoto && <a href={apiUrl('/api/materials/purchases/' + entry.id + '/photo')} target="_blank" rel="noreferrer">View bill photo</a>}
+      <strong>{tr('Total')} {money.format(purchaseTotal(entry))}</strong>
+      {entry.hasPhoto && <a href={apiUrl('/api/materials/purchases/' + entry.id + '/photo')} target="_blank" rel="noreferrer">{tr('View bill photo')}</a>}
     </div>
   </div>;
 }
 
 function Purchases({ api, canEdit, canDelete, onOpen, onRemove }) {
+  const { tr, translateMessage } = useLanguage();
   const [result, setResult] = useState(null);
   const [error, setError] = useState('');
   const [loadingOlder, setLoadingOlder] = useState(false);
@@ -603,14 +613,14 @@ function Purchases({ api, canEdit, canDelete, onOpen, onRemove }) {
       setLoadingOlder(false);
     }
   }
-  if (!result && error) return <p className="error" role="alert">{error}</p>;
-  if (!result) return <p role="status">Loading purchases…</p>;
-  if (!result.entries.length) return <p className="card muted">No purchases recorded yet.</p>;
-  return <section className="card material-receipts" aria-label="Purchase history">
+  if (!result && error) return <p className="error" role="alert">{translateMessage(error)}</p>;
+  if (!result) return <p role="status">{tr('Loading purchases…')}</p>;
+  if (!result.entries.length) return <p className="card muted">{tr('No purchases recorded yet.')}</p>;
+  return <section className="card material-receipts" aria-label={tr('Purchase history')}>
     <div className="material-table-wrap">
       <table className="material-table material-purchases-table" role="table">
         <thead><tr>
-          <th>Purchase date</th><th>Supplier</th><th>Item</th><th>Quantity</th><th>Rate</th><th>Item total</th><th>Bill total</th><th>Bill actions</th>
+          <th>{tr('Purchase date')}</th><th>{tr('Supplier')}</th><th>{tr('Item')}</th><th>{tr('Quantity')}</th><th>{tr('Rate')}</th><th>{tr('Item total')}</th><th>{tr('Bill total')}</th><th>{tr('Bill actions')}</th>
         </tr></thead>
         {result.entries.map((item) => {
           const hasMultipleLines = item.lines.length > 1;
@@ -620,24 +630,24 @@ function Purchases({ api, canEdit, canDelete, onOpen, onRemove }) {
           return <tbody key={item.id} role="rowgroup">
           {rows.map((line, index) => <tr key={index} role="row">
             {index === 0 && <>
-              <td role="cell" rowSpan={rowSpan} data-label="Date">{formatMaterialDate(item.date)}</td>
-              <td role="cell" rowSpan={rowSpan} data-label="Supplier"><strong>{item.party.name}</strong></td>
+              <td role="cell" rowSpan={rowSpan} data-label={tr('Date')}>{formatMaterialDate(item.date)}</td>
+              <td role="cell" rowSpan={rowSpan} data-label={tr('Supplier')}><strong>{item.party.name}</strong></td>
             </>}
             {line ? <>
-            <td role="cell" data-label="Item">{line.name}</td>
-            <td role="cell" data-label="Quantity">{number.format(line.quantity)} {line.unit}</td>
-            <td role="cell" data-label="Rate">{money.format(line.rate)} per {line.unit}</td>
-            <td role="cell" data-label="Item total"><strong>{money.format(purchaseTotal({ lines: [line] }))}</strong></td>
+            <td role="cell" data-label={tr('Item')}>{line.name}</td>
+            <td role="cell" data-label={tr('Quantity')}>{number.format(line.quantity)} {line.unit}</td>
+            <td role="cell" data-label={tr('Rate')}>{money.format(line.rate)} {tr('per')} {line.unit}</td>
+            <td role="cell" data-label={tr('Item total')}><strong>{money.format(purchaseTotal({ lines: [line] }))}</strong></td>
             </> : <td role="cell" colSpan={4} className="material-purchase-toggle-cell">
               <button type="button" className="material-purchase-toggle" aria-expanded={expanded}
                 onClick={() => setExpandedPurchase(expanded ? null : item.id)}>
-                {expanded ? 'Hide' : 'Show'} {item.lines.length} items
+                {expanded ? tr('Hide {count} items', { count: item.lines.length }) : tr('Show {count} items', { count: item.lines.length })}
                 <span className="dropdown-chevron" aria-hidden="true" />
               </button>
             </td>}
             {index === 0 && <>
-            <td role="cell" rowSpan={rowSpan} data-label="Bill total" className="material-purchase-total"><strong>{money.format(purchaseTotal(item))}</strong></td>
-            <td role="cell" rowSpan={rowSpan} className="material-purchase-actions"><MaterialActions label={'purchase from ' + item.party.name}
+            <td role="cell" rowSpan={rowSpan} data-label={tr('Bill total')} className="material-purchase-total"><strong>{money.format(purchaseTotal(item))}</strong></td>
+            <td role="cell" rowSpan={rowSpan} className="material-purchase-actions"><MaterialActions label={tr('purchase from {name}', { name: item.party.name })}
               onView={() => onOpen('receipt', item)}
               onEdit={canEdit ? () => onOpen('purchase', item) : undefined}
               onDelete={canDelete ? () => onRemove('purchase', item) : undefined} /></td>
@@ -647,15 +657,16 @@ function Purchases({ api, canEdit, canDelete, onOpen, onRemove }) {
         })}
       </table>
     </div>
-    {error && <p className="error" role="alert">{error}</p>}
+    {error && <p className="error" role="alert">{translateMessage(error)}</p>}
     {result.nextBefore && <div className="material-receipt-body">
-      <button disabled={loadingOlder} onClick={loadOlder}>Load earlier purchases</button>
+      <button disabled={loadingOlder} onClick={loadOlder}>{tr('Load earlier purchases')}</button>
     </div>}
   </section>;
 }
 
 function ProductGrid({ products, canEdit, canDelete, onOpen, onRemove }) {
-  return <ul className="material-product-grid" aria-label="Products">
+  const { tr } = useLanguage();
+  return <ul className="material-product-grid" aria-label={tr('Products')}>
     {products.map((product) => <li className="material-product-card" key={product.id}>
       <div className="material-product-heading">
         <span className="material-product-category">{product.category}</span>
@@ -663,8 +674,8 @@ function ProductGrid({ products, canEdit, canDelete, onOpen, onRemove }) {
       </div>
       <div className="material-product-footer">
         <dl className="material-product-stock">
-          <div><dt>Unit</dt><dd>{product.unit}</dd></div>
-          <div><dt>Minimum</dt><dd>{number.format(product.minimum)} {product.unit}</dd></div>
+          <div><dt>{tr('Unit')}</dt><dd>{product.unit}</dd></div>
+          <div><dt>{tr('Minimum')}</dt><dd>{number.format(product.minimum)} {product.unit}</dd></div>
         </dl>
         {(canEdit || canDelete) && <MaterialActions label={product.name}
           onEdit={canEdit ? () => onOpen('product', product) : undefined}
@@ -675,6 +686,7 @@ function ProductGrid({ products, canEdit, canDelete, onOpen, onRemove }) {
 }
 
 export default function Materials({ api, Dialog, actions, admin }) {
+  const { tr, translateMessage } = useLanguage();
   const [data, setData] = useState(null);
   const [tab, setTab] = useState(() => readView('materials-tab', ['products', 'purchases', 'stock'], 'products'));
   const [query, setQuery] = useState('');
@@ -792,52 +804,52 @@ export default function Materials({ api, Dialog, actions, admin }) {
   const close = () => setDialog(null);
 
   return <>
-    <PageHeader title="Raw Material Purchase & Stock" />
-    {notice && <p className="material-notice" role="status">{notice}</p>}
-    {loadError && <p className="error" role="alert">{loadError} <button onClick={() => setRevision((value) => value + 1)}>Retry</button></p>}
-    {!data && !loadError && <p role="status">Loading raw materials…</p>}
+    <PageHeader title={tr('Raw Material Purchase & Stock')} />
+    {notice && <p className="material-notice" role="status">{translateMessage(notice)}</p>}
+    {loadError && <p className="error" role="alert">{translateMessage(loadError)} <button onClick={() => setRevision((value) => value + 1)}>{tr('Retry')}</button></p>}
+    {!data && !loadError && <p role="status">{tr('Loading raw materials…')}</p>}
     {data && <>
       <div className="heading">
-        <nav className="team-views" aria-label="Raw material views">
+        <nav className="team-views" aria-label={tr('Raw material views')}>
           {['Products', 'Purchases', 'Stock'].map((label) => {
             const view = label.toLowerCase();
             return <button key={view} type="button" aria-pressed={tab === view}
-              onClick={() => { setTab(view); saveView('materials-tab', view); setQuery(''); setNotice(''); }}>{label}</button>;
+              onClick={() => { setTab(view); saveView('materials-tab', view); setQuery(''); setNotice(''); }}>{tr(label)}</button>;
           })}
         </nav>
         {(canCreate || tab === 'stock' || (tab === 'purchases' && admin)) && <div className="actions">
-          {tab === 'stock' && <button type="button" onClick={() => open('report')}>Raw stock report</button>}
-          {tab === 'purchases' && admin && <button type="button" onClick={() => open('supplier-ledger')}>Supplier ledger</button>}
-          {canCreate && tab === 'products' && <button className="primary" onClick={() => open('product')}>+ Product</button>}
-          {canCreate && tab === 'purchases' && <button className="primary" disabled={!products.length} onClick={() => open('purchase')}>+ Purchase</button>}
-          {canCreate && tab === 'stock' && <button className="primary" disabled={!available.length} onClick={() => open('usage')}>Stock out</button>}
+          {tab === 'stock' && <button type="button" onClick={() => open('report')}>{tr('Raw stock report')}</button>}
+          {tab === 'purchases' && admin && <button type="button" onClick={() => open('supplier-ledger')}>{tr('Supplier ledger')}</button>}
+          {canCreate && tab === 'products' && <button className="primary" onClick={() => open('product')}>{tr('+ Product')}</button>}
+          {canCreate && tab === 'purchases' && <button className="primary" disabled={!products.length} onClick={() => open('purchase')}>{tr('+ Purchase')}</button>}
+          {canCreate && tab === 'stock' && <button className="primary" disabled={!available.length} onClick={() => open('usage')}>{tr('Stock out')}</button>}
         </div>}
       </div>
       {tab === 'stock' && <>
-      <section className="stats material-stats" aria-label="Stock overview">
-        <article><span>Products tracked</span><strong>{stock.length}</strong></article>
-        <article className={outOfStock ? 'material-low-summary' : ''}><span>Out of stock</span><strong>{outOfStock}</strong></article>
-        <article className={low ? 'material-low-summary' : ''}><span>Below minimum stock</span><strong>{low}</strong></article>
-        <article className={expiry ? 'material-expiry-summary' : ''}><span>Expired or due within {data.expiryDays} days</span><strong>{expiry} {expiry === 1 ? 'batch' : 'batches'}</strong></article>
+      <section className="stats material-stats" aria-label={tr('Stock overview')}>
+        <article><span>{tr('Products tracked')}</span><strong>{stock.length}</strong></article>
+        <article className={outOfStock ? 'material-low-summary' : ''}><span>{tr('Out of stock')}</span><strong>{outOfStock}</strong></article>
+        <article className={low ? 'material-low-summary' : ''}><span>{tr('Below minimum stock')}</span><strong>{low}</strong></article>
+        <article className={expiry ? 'material-expiry-summary' : ''}><span>{tr('Expired or due within {days} days', { days: data.expiryDays })}</span><strong>{expiry === 1 ? tr('{count} batch', { count: expiry }) : tr('{count} batches', { count: expiry })}</strong></article>
       </section>
-      {!data.telegramConfigured && stock.some((product) => product.lowStock) && <p className="muted material-telegram">Telegram low-stock alerts are awaiting bot configuration.</p>}
+      {!data.telegramConfigured && stock.some((product) => product.lowStock) && <p className="muted material-telegram">{tr('Telegram low-stock alerts are awaiting bot configuration.')}</p>}
       </>}
       {tab === 'purchases' ? <Purchases key={revision} api={api} canEdit={canEdit} canDelete={canDelete}
         onOpen={open} onRemove={remove} /> :
         <section className="card material-stock" aria-labelledby="material-stock-title">
           <div className="material-stock-heading">
-            <h2 id="material-stock-title">{tab === 'products' ? 'Product master' : 'Live stock'}</h2>
+            <h2 id="material-stock-title">{tab === 'products' ? tr('Product master') : tr('Live stock')}</h2>
             <div className="material-product-filters">
-              {tab === 'products' && <SelectField ariaLabel="Filter by category" value={category} onChange={setCategory}
-                choices={[{ id: '', name: 'All categories' }, ...categories]} />}
-              <input type="search" aria-label="Search products or categories" placeholder="Search products" value={query} onChange={(event) => setQuery(event.target.value)} />
+              {tab === 'products' && <SelectField ariaLabel={tr('Filter by category')} value={category} onChange={setCategory}
+                choices={[{ id: '', name: tr('All categories') }, ...categories]} />}
+              <input type="search" aria-label={tr('Search products or categories')} placeholder={tr('Search products')} value={query} onChange={(event) => setQuery(event.target.value)} />
             </div>
           </div>
-          {!visible.length ? <p className="muted">{query.trim() || (tab === 'products' && category) ? 'No matching products.'
-            : tab === 'products' ? 'No products added yet.' : 'Stock appears here after the first purchase.'}</p>
+          {!visible.length ? <p className="muted">{query.trim() || (tab === 'products' && category) ? tr('No matching products.')
+            : tab === 'products' ? tr('No products added yet.') : tr('Stock appears here after the first purchase.')}</p>
             : tab === 'products' ? <ProductGrid products={visible} canEdit={canEdit} canDelete={canDelete} onOpen={open} onRemove={remove} />
             : <div className="material-table-wrap"><table className="material-table material-live-stock" role="table">
-              <thead><tr><th>Product</th><th>Received</th><th>Stock out</th><th>In stock</th><th>Minimum</th><th>Expiry date</th><th>Alerts</th><th>Actions</th></tr></thead>
+              <thead><tr><th>{tr('Product')}</th><th>{tr('Received')}</th><th>{tr('Stock out')}</th><th>{tr('In stock')}</th><th>{tr('Minimum')}</th><th>{tr('Expiry date')}</th><th>{tr('Alerts')}</th><th>{tr('Actions')}</th></tr></thead>
               {visible.map((product) => <tbody key={product.id} role="rowgroup">
               <tr className="material-stock-summary" role="row" data-expanded={expandedStock.has(product.id)}>
                 <td role="cell" className="material-stock-product"><button type="button" className="material-batch-toggle" aria-expanded={expandedStock.has(product.id)}
@@ -849,29 +861,29 @@ export default function Materials({ api, Dialog, actions, admin }) {
                     return next;
                   })}>
                   <span className="material-batch-chevron" aria-hidden="true" />
-                  <span><strong>{product.name}</strong><small>{product.category} &middot; {product.batches.length} {product.batches.length === 1 ? 'batch' : 'batches'}
+                  <span><strong>{product.name}</strong><small>{product.category} &middot; {product.batches.length === 1 ? tr('{count} batch', { count: product.batches.length }) : tr('{count} batches', { count: product.batches.length })}
                     {product.lastMovement && <> &middot; {product.lastMovement.reason} {formatMaterialDate(product.lastMovement.date)}</>}
                   </small></span>
                 </button>
                 </td>
-                <td role="cell" data-label="Received">{product.received == null ? '—' : number.format(product.received) + ' ' + product.unit}</td>
-                <td role="cell" data-label="Stock out">{product.used == null ? '—' : number.format(product.used) + ' ' + product.unit}</td>
-                <td role="cell" data-label="In stock"><strong className="material-stock-balance">{number.format(product.quantity)} {product.unit}</strong></td>
-                <td role="cell" data-label="Minimum">{number.format(product.minimum)} {product.unit}</td>
-                <td role="cell" data-label="Expiry date">{product.earliestExpiry
+                <td role="cell" data-label={tr('Received')}>{product.received == null ? '—' : number.format(product.received) + ' ' + product.unit}</td>
+                <td role="cell" data-label={tr('Stock out')}>{product.used == null ? '—' : number.format(product.used) + ' ' + product.unit}</td>
+                <td role="cell" data-label={tr('In stock')}><strong className="material-stock-balance">{number.format(product.quantity)} {product.unit}</strong></td>
+                <td role="cell" data-label={tr('Minimum')}>{number.format(product.minimum)} {product.unit}</td>
+                <td role="cell" data-label={tr('Expiry date')}>{product.earliestExpiry
                   ? <span className={product.expiryUrgent ? 'pill material-low-summary' : undefined}>{formatMaterialDate(product.earliestExpiry)}</span>
                   : '—'}</td>
-                <td role="cell" data-label="Alerts"><div className="material-alerts">
-                  {(product.outOfStock || product.lowStock) && <span className="pill material-low-summary">{product.outOfStock ? 'Out of stock' : 'Low stock'}</span>}
-                  {!product.outOfStock && !product.lowStock && !product.expiryLots.length && <span className="pill enabled">No alerts</span>}
+                <td role="cell" data-label={tr('Alerts')}><div className="material-alerts">
+                  {(product.outOfStock || product.lowStock) && <span className="pill material-low-summary">{product.outOfStock ? tr('Out of stock') : tr('Low stock')}</span>}
+                  {!product.outOfStock && !product.lowStock && !product.expiryLots.length && <span className="pill enabled">{tr('No alerts')}</span>}
                   {product.expiryLots.map((lot, index) => <span className="pill material-expiry-summary" key={lot.id + '-' + index}>
-                    {lot.expiresToday ? 'Expires today' : (lot.expired ? 'Expired ' : 'Expires ') + formatMaterialDate(lot.expiry)}
+                    {lot.expiresToday ? tr('Expires today') : (lot.expired ? tr('Expired') : tr('Expires')) + ' ' + formatMaterialDate(lot.expiry)}
                     {' '}&middot; {number.format(lot.remaining)} {product.unit}
                   </span>)}
                 </div></td>
                 <td role="cell"><div className="material-stock-actions">
-                  <button type="button" className="material-ledger-button" onClick={() => open('ledger', product)}>View ledger</button>
-                  {product.batches.length > 0 && (canEdit || canDelete) && <MaterialActions label={'purchase for ' + product.name} disabled={saving}
+                  <button type="button" className="material-ledger-button" onClick={() => open('ledger', product)}>{tr('View ledger')}</button>
+                  {product.batches.length > 0 && (canEdit || canDelete) && <MaterialActions label={tr('purchase for {name}', { name: product.name })} disabled={saving}
                     onEdit={canEdit ? () => chooseStockPurchase(product, 'edit') : undefined}
                     onDelete={canDelete ? () => chooseStockPurchase(product, 'delete') : undefined} />}
                 </div></td>
@@ -879,22 +891,22 @@ export default function Materials({ api, Dialog, actions, admin }) {
               <tr id={'stock-batches-' + product.id} hidden={!expandedStock.has(product.id)} className="material-batch-row">
                 <td colSpan={8}>
                   <div className="material-batch-panel">
-                    {product.batches.length ? <table className="material-table material-batches" aria-label={product.name + ' purchase batches'}>
-                      <thead><tr><th>Batch number</th><th>Received on</th><th>Received</th><th>Stock out</th><th>Remaining</th><th>Expiry date</th>
-                        {(canEdit || canDelete) && <th>Actions</th>}</tr></thead>
+                    {product.batches.length ? <table className="material-table material-batches" aria-label={tr('{name} purchase batches', { name: product.name })}>
+                      <thead><tr><th>{tr('Batch number')}</th><th>{tr('Received on')}</th><th>{tr('Received')}</th><th>{tr('Stock out')}</th><th>{tr('Remaining')}</th><th>{tr('Expiry date')}</th>
+                        {(canEdit || canDelete) && <th>{tr('Actions')}</th>}</tr></thead>
                       <tbody>{product.batches.map((batch, index) => <tr key={batch.id}>
-                        <td><strong>{displayBatchNumber(index, batch.batchNumber)}</strong></td>
+                        <td><strong>{displayBatchNumber(index, batch.batchNumber, tr)}</strong></td>
                         <td>{formatMaterialDate(batch.date)}</td>
                         <td>{number.format(batch.received)} {product.unit}</td>
                         <td>{number.format(batch.received - batch.remaining)} {product.unit}</td>
                         <td><strong>{number.format(batch.remaining)} {product.unit}</strong></td>
                         <td>{batch.expiry ? <span className={batch.remaining > 0 && product.expiryUrgent && batch.expiry === product.earliestExpiry
                           ? 'pill material-low-summary' : undefined}>{formatMaterialDate(batch.expiry)}</span> : '—'}</td>
-                        {(canEdit || canDelete) && <td><MaterialActions label={'whole purchase for ' + product.name}
+                        {(canEdit || canDelete) && <td><MaterialActions label={tr('whole purchase for {name}', { name: product.name })}
                           onEdit={canEdit ? () => stockPurchase(batch, 'edit') : undefined}
                           onDelete={canDelete ? () => stockPurchase(batch, 'delete') : undefined} /></td>}
                       </tr>)}</tbody>
-                    </table> : <p className="muted">No purchase batches recorded.</p>}
+                    </table> : <p className="muted">{tr('No purchase batches recorded.')}</p>}
                   </div>
                 </td>
               </tr>
@@ -904,13 +916,13 @@ export default function Materials({ api, Dialog, actions, admin }) {
       {dialog && <Dialog className={dialog.type === 'purchase' ? 'material-purchase-dialog' : dialog.type === 'usage' ? 'material-usage-dialog'
         : dialog.type === 'ledger' ? 'material-ledger-dialog'
         : ['product', 'stock-purchase'].includes(dialog.type) ? 'material-product-dialog' : dialog.type === 'report' ? 'raw-stock-report' : undefined}
-        title={dialog.type === 'supplier-ledger' ? 'Supplier Ledger' : dialog.type === 'report' ? 'Raw Stock Report' : dialog.type === 'receipt' ? 'Purchase details' : dialog.type === 'ledger' ? dialog.product.name + ' ledger'
-        : dialog.type === 'product' ? dialog.product ? 'Edit product' : 'Add product'
-        : dialog.type === 'stock-purchase' ? 'Choose a purchase to ' + dialog.action
-        : dialog.type === 'delete-record' ? 'Delete ' + (dialog.recordType === 'usage' ? 'stock-out entry' : dialog.recordType) + '?'
-        : dialog.type === 'purchase' ? dialog.product ? 'Edit purchase' : 'New raw material purchase'
-          : dialog.product ? 'Edit stock out' : 'Record stock out'} busy={saving} onDismiss={close}>
-        {formError && <p className="error dialog-error" role="alert">{formError}</p>}
+        title={dialog.type === 'supplier-ledger' ? tr('Supplier Ledger') : dialog.type === 'report' ? tr('Raw Stock Report') : dialog.type === 'receipt' ? tr('Purchase details') : dialog.type === 'ledger' ? tr('{name} ledger', { name: dialog.product.name })
+        : dialog.type === 'product' ? dialog.product ? tr('Edit product') : tr('Add product')
+        : dialog.type === 'stock-purchase' ? (dialog.action === 'edit' ? tr('Choose a purchase to edit') : tr('Choose a purchase to delete'))
+        : dialog.type === 'delete-record' ? (dialog.recordType === 'product' ? tr('Delete product?') : dialog.recordType === 'purchase' ? tr('Delete purchase?') : tr('Delete stock-out entry?'))
+        : dialog.type === 'purchase' ? dialog.product ? tr('Edit purchase') : tr('New raw material purchase')
+          : dialog.product ? tr('Edit stock out') : tr('Record stock out')} busy={saving} onDismiss={close}>
+        {formError && <p className="error dialog-error" role="alert">{translateMessage(formError)}</p>}
         {dialog.type === 'report' ? <RawStockReport api={api} products={allProducts} />
           : dialog.type === 'supplier-ledger' ? <SupplierLedger api={api} />
           : dialog.type === 'receipt' ? <PurchaseDetails entry={dialog.product} products={allProducts} />
@@ -923,28 +935,28 @@ export default function Materials({ api, Dialog, actions, admin }) {
             save(path + '/' + encodeURIComponent(item.id), 'DELETE', recordType === 'product' ? undefined : { id: crypto.randomUUID() });
           }}>
             <div className="dialog-body"><p>{dialog.recordType === 'product'
-              ? 'Remove ' + dialog.item.name + ' from Product Master? Existing stock and purchase history stay available.'
-              : 'Delete this entire stock entry? Stock balances will be recalculated.'}</p></div>
+              ? tr('Remove {name} from Product Master? Existing stock and purchase history stay available.', { name: dialog.item.name })
+              : tr('Delete this entire stock entry? Stock balances will be recalculated.')}</p></div>
             <footer className="dialog-footer actions">
-              <button type="button" autoFocus disabled={saving} onClick={close}>Cancel</button>
-              <IconActionButton type="submit" action="delete" label="Delete record" disabled={saving} aria-busy={saving} />
+              <button type="button" autoFocus disabled={saving} onClick={close}>{tr('Cancel')}</button>
+              <IconActionButton type="submit" action="delete" label={tr('Delete record')} disabled={saving} aria-busy={saving} />
             </footer>
           </form>
           : dialog.type === 'stock-purchase' ? <div className="dialog-body">
-            <p className="muted">{dialog.product.name}. The action applies to the entire purchase bill.</p>
+            <p className="muted">{tr('{name}. The action applies to the entire purchase bill.', { name: dialog.product.name })}</p>
             {dialog.batches.map((batch, index) => <button key={batch.id} type="button" onClick={() => {
               close();
               stockPurchase(batch, dialog.action);
-            }}>{formatMaterialDate(batch.date)} · {displayBatchNumber(index, batch.batchNumber)} · {number.format(batch.received)} {dialog.product.unit}</button>)}
+            }}>{formatMaterialDate(batch.date)} · {displayBatchNumber(index, batch.batchNumber, tr)} · {number.format(batch.received)} {dialog.product.unit}</button>)}
           </div>
           : dialog.type === 'product' ? <ProductForm data={data} product={dialog.product} saving={saving} onClose={close}
-            onSave={(payload) => save(dialog.product ? 'products/' + dialog.product.id : 'products', dialog.product ? 'PATCH' : 'POST', payload)} />
+            onSave={(payload) => save(dialog.product ? 'products/' + encodeURIComponent(dialog.product.id) : 'products', dialog.product ? 'PATCH' : 'POST', payload)} />
           : <MovementForm api={api} admin={admin} data={{ ...data, products: dialog.type === 'usage' && !dialog.product ? available
               : allProducts.filter((product) => !product.archived || dialog.product?.lines.some((line) => line.productId === product.id)) }}
             purchase={dialog.type === 'purchase'} entry={dialog.product} saving={saving} onClose={close}
             draftRef={dialog.type === 'purchase' && !dialog.product ? purchaseDraft : undefined}
             onSave={(payload) => save(dialog.type === 'usage' ? dialog.product ? 'usage/' + encodeURIComponent(dialog.product.id) : 'usage'
-              : dialog.product ? 'purchases/' + dialog.product.id : 'purchases',
+              : dialog.product ? 'purchases/' + encodeURIComponent(dialog.product.id) : 'purchases',
               dialog.product ? 'PATCH' : 'POST', payload)} />}
       </Dialog>}
     </>}

@@ -1,6 +1,8 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
+import { useLanguage } from '../i18n/index.jsx';
 
 export default function Dropdown({ options, value, onChange, onClear, label, ariaLabel, placeholder = 'Select an option', disabled = false }) {
+  const { tr } = useLanguage();
   const id = useId();
   const trigger = useRef(null);
   const menu = useRef(null);
@@ -36,7 +38,7 @@ export default function Dropdown({ options, value, onChange, onClear, label, ari
     window.addEventListener('resize', position);
     document.addEventListener('scroll', position, true);
     return () => {
-      list.hidePopover();
+      if (list.matches(':popover-open')) list.hidePopover();
       document.removeEventListener('pointerdown', closeOutside);
       window.removeEventListener('resize', position);
       document.removeEventListener('scroll', position, true);
@@ -93,10 +95,10 @@ export default function Dropdown({ options, value, onChange, onClear, label, ari
       aria-label={ariaLabel} aria-labelledby={ariaLabel ? undefined : label ? id + '-label ' + id + '-value' : id + '-value'}
       aria-activedescendant={open && !disabled && active >= 0 ? id + '-' + active : undefined}
       onClick={() => open ? setOpen(false) : show()} onKeyDown={handleKey} onBlur={() => setOpen(false)}>
-      <span id={id + '-value'}>{options[selected]?.label ?? placeholder}</span><span className="dropdown-chevron" aria-hidden="true" />
+      <span id={id + '-value'}>{options[selected]?.label ?? tr(placeholder)}</span><span className="dropdown-chevron" aria-hidden="true" />
     </button>
     {onClear && value && <button type="button" className="dropdown-clear" disabled={disabled}
-      aria-label={'Clear ' + (label ?? ariaLabel ?? 'selection')} title="Clear selection"
+      aria-label={tr('Clear') + ' ' + (label ?? ariaLabel ?? '')} title={tr('Clear selection')}
       onClick={() => { setOpen(false); onClear(); trigger.current.focus(); }}>&times;</button>}
     </div>
     <ul ref={menu} popover="manual" role="listbox" id={id + '-options'} className="dropdown-menu"
@@ -106,7 +108,7 @@ export default function Dropdown({ options, value, onChange, onClear, label, ari
           aria-disabled={option.disabled || undefined} data-active={index === active} data-value={option.value}
           onMouseDown={(event) => event.preventDefault()} onClick={() => choose(index)}>
           {option.label}
-          {option.onRemove && <span className="dropdown-option-remove" title="Remove from dropdown (Delete)" aria-hidden="true"
+          {option.onRemove && <span className="dropdown-option-remove" title={tr('Remove from dropdown (Delete)')} aria-hidden="true"
             onClick={(event) => { event.stopPropagation(); option.onRemove(); setOpen(false); }}>&times;</span>}
         </li>
       ))}

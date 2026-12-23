@@ -1,4 +1,4 @@
-:root { font-family: Inter, system-ui, sans-serif; color: #19243c; background: #f5f6fa; font-synthesis: none; }
+:root { font-family: Inter, 'Noto Sans Gujarati', system-ui, sans-serif; color: #19243c; background: #f5f6fa; font-synthesis: none; }
 :root { --action-height: 36px; --icon-action-size: 32px; --action-gap: .3rem; }
 @media (max-width: 820px) {
   :root { --action-height: 38px; --icon-action-size: 38px; }
@@ -1546,5 +1546,40 @@ button.team-operation-card strong { font-size: 1.4rem; }
   .dialog-footer { padding-bottom: max(.45rem, env(safe-area-inset-bottom)); }
   .dialog-heading h2 { font-size: 1.16rem; }
   .dialog-body { gap: .65rem; }
+}
+
+.topbar-end { display: flex; align-items: center; gap: .65rem; }
+.lang-switch {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border: 1px solid #d8deeb;
+  border-radius: 999px;
+  background: #f3f4fa;
+  gap: 2px;
+  flex: none;
+}
+.lang-switch-btn {
+  min-height: 30px !important;
+  padding: .2rem .65rem !important;
+  border: 0 !important;
+  border-radius: 999px !important;
+  background: transparent !important;
+  color: #4f5d78 !important;
+  font-size: .76rem !important;
+  font-weight: 650 !important;
+  line-height: 1.2 !important;
+  white-space: nowrap;
+}
+.lang-switch-btn:hover:not(:disabled) { color: #253456 !important; filter: none; }
+.lang-switch-btn.active {
+  background: #4736bc !important;
+  color: #fff !important;
+  box-shadow: 0 1px 3px #1c193524;
+}
+.login-lang-row { display: flex; justify-content: flex-end; margin-bottom: .35rem; }
+@media (max-width: 820px) {
+  .topbar-end { gap: .4rem; }
+  .lang-switch-btn { padding: .2rem .5rem !important; font-size: .72rem !important; }
 }
 

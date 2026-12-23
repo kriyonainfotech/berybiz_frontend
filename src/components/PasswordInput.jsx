@@ -1,4 +1,5 @@
 ﻿import { useId, useState } from 'react';
+import { useLanguage } from '../i18n/index.jsx';
 import './PasswordInput.css';
 
 export function generatePassword() {
@@ -7,14 +8,16 @@ export function generatePassword() {
 }
 
 export default function PasswordInput({ id, label = 'Password', disabled, ...props }) {
+  const { tr } = useLanguage();
   const generatedId = useId();
   const inputId = id ?? generatedId;
   const [visible, setVisible] = useState(false);
+  const toggleLabel = visible ? tr('Hide password') : tr('Show password');
   return <span className="password-input">
-    <input {...props} id={inputId} aria-label={label} type={visible ? 'text' : 'password'} disabled={disabled} />
+    <input {...props} id={inputId} aria-label={tr(label)} type={visible ? 'text' : 'password'} disabled={disabled} />
     <button type="button" aria-controls={inputId} disabled={disabled}
-      aria-label={(visible ? 'Hide ' : 'Show ') + label.toLowerCase()}
-      title={(visible ? 'Hide ' : 'Show ') + label.toLowerCase()}
+      aria-label={toggleLabel}
+      title={toggleLabel}
       onClick={() => setVisible((current) => !current)}>
       <svg viewBox="0 0 24 24" aria-hidden="true">
         <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z" />

@@ -1,6 +1,8 @@
 ﻿import { useId, useLayoutEffect, useRef } from 'react';
+import { useLanguage } from '../i18n/index.jsx';
 
 export default function TeamDialog({ title, subtitle, busy, onDismiss, children, className = '' }) {
+  const { tr } = useLanguage();
   const ref = useRef(null);
   const titleId = useId();
 
@@ -22,7 +24,7 @@ export default function TeamDialog({ title, subtitle, busy, onDismiss, children,
         <h2 id={titleId}>{title}</h2>
         {subtitle && <p id={titleId + '-subtitle'} className="muted">{subtitle}</p>}
       </div>
-      <button type="button" aria-label="Close dialog" disabled={busy} onClick={onDismiss}>&times;</button>
+      <button type="button" aria-label={tr('Close dialog')} disabled={busy} onClick={onDismiss}>&times;</button>
     </header>
     {children}
   </dialog>;
