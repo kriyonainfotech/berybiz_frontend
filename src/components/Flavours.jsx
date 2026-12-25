@@ -8,8 +8,12 @@ import { useLanguage } from '../i18n/index.jsx';
 
 const options = (values, tr) => values.map((value) => ({ value, label: tr ? tr(value) : value }));
 const quantity = new Intl.NumberFormat('en-IN', { maximumSignificantDigits: 8 });
-const amountPerBottle = (line, bottleMl) => Number(line.quantity) * (line.basis === 'Litre' ? bottleMl / 1000 : 1);
-const amountPerLitre = (line, bottleMl) => line.basis === 'Litre' ? Number(line.quantity) : amountPerBottle(line, bottleMl) * 1000 / bottleMl;
+function amountPerBottle(line, { bottleMl, packSize }) {
+  if (line.basis === 'Box') return Number(line.quantity) / packSize;
+  if (line.basis === 'Litre') return Number(line.quantity) * bottleMl / 1000;
+  return Number(line.quantity);
+}
+const amountPerBox = (line, recipe) => line.basis === 'Box' ? Number(line.quantity) : amountPerBottle(line, recipe) * recipe.packSize;
 const basisOptions = (values, tr) => values.map((value) => ({ value, label: tr('Per ' + value.toLowerCase()) }));
 const unitLabel = (unit, tr) => ({ Nos: tr ? tr('pieces') : 'pieces', KG: 'kg', Gram: 'g', Litre: 'L', ML: 'ml' })[unit] ?? unit;
 const unitGroups = [['Nos'], ['KG', 'Gram'], ['Litre', 'ML']];
@@ -20,11 +24,6 @@ const recipeAmount = (amount, unit, tr) =>
   quantity.format(amount) + ' ' + (unit === 'Nos' && amount === 1 ? (tr ? tr('piece') : 'piece') : unitLabel(unit, tr));
 const today = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Kolkata' });
 const newLine = () => ({ key: crypto.randomUUID(), productId: '', quantity: '', basis: 'Bottle' });
-const paise = (value) => Math.round(Number(value) * 100);
-const taxModes = ['GST included', 'GST extra', 'No GST'];
-const priceFields = [
-  ['bottlePrice', 'Bottle price (₹)'], ['boxPrice', 'Box price (₹)'], ['bottleCost', 'Fallback cost per bottle before GST (₹)'],
-];
 
 function stockPack(product) {
   if (product?.unit !== 'Nos') return {};
@@ -39,39 +38,13 @@ function stockPack(product) {
   return unit === 'ml' || unit === 'l' ? { packMl: size } : { packGrams: size };
 }
 
-function estimatedBottleCost(recipe, materials) {
-  let cost = 0;
-  for (const line of recipe.lines) {
-    const product = materials.find((item) => item.id === line.productId);
-    if (!Number.isFinite(product?.purchaseRatePaise)) return null;
-    const unit = line.unit ?? product.unit;
-    const stockUnit = line.stockUnit ?? product.unit;
-    const pack = stockPack(product);
-    const conversion = stockUnit === 'Nos' && unit !== 'Nos'
-      ? (['ML', 'Litre'].includes(unit) ? line.packMl || pack.packMl : line.packGrams || pack.packGrams)
-      : unitFactor[stockUnit];
-    const amount = amountPerBottle(line, Number(recipe.bottleMl));
-    if (!conversion || !Number.isFinite(amount) || amount <= 0) return null;
-    cost += amount * unitFactor[unit] / conversion * product.purchaseRatePaise;
-  }
-  return Number.isFinite(cost) && cost > 0 ? Math.ceil(cost) : null;
-}
-
 function RecipeForm({ recipe, data, busy, error, onSave, onClose }) {
   const { tr, translateMessage } = useLanguage();
   const [draft, setDraft] = useState(recipe
     ? { ...recipe, lines: recipe.lines.map((line) => ({ ...line, key: crypto.randomUUID() })) }
     : { name: '', machine: 'Soda', bottleMl: 250, packSize: 24, effectiveDate: today(), lines: [newLine()] });
   const [validation, setValidation] = useState('');
-  const [billingEnabled, setBillingEnabled] = useState(Boolean(recipe?.pricing));
-  const [pricing, setPricing] = useState(() => ({
-    ...Object.fromEntries(priceFields.map(([key]) => [key, recipe?.pricing ? String(recipe.pricing[key] / 100) : ''])),
-    hsn: recipe?.pricing?.hsn ?? '',
-    taxMode: recipe?.pricing?.taxMode ?? 'GST extra',
-    gstRate: String((recipe?.pricing?.gstRate ?? 0) / 100),
-  }));
-  const updatePricing = (patch) => setPricing((current) => ({ ...current, ...patch }));
-  const estimatedCost = billingEnabled ? estimatedBottleCost(draft, data.materials) : null;
+  const supportsBox = data.bases.includes('Box');
   const change = (field, value) => setDraft((current) => ({ ...current, [field]: value }));
   const changeLine = (key, updates) => {
     setDraft((current) => ({ ...current, lines: current.lines.map((line) => line.key === key ? { ...line, ...updates } : line) }));
@@ -83,19 +56,17 @@ function RecipeForm({ recipe, data, busy, error, onSave, onClose }) {
       setValidation('Select a material for every ingredient and choose a recipe date.');
       return;
     }
-    if (billingEnabled && !data.taxModes) {
-      setValidation('Restart the backend to save sales pricing with this recipe.');
-      return;
-    }
     setValidation('');
-    const savedPricing = billingEnabled ? {
-      ...pricing, hsn: pricing.hsn.trim(), bottlePrice: paise(pricing.bottlePrice), boxPrice: paise(pricing.boxPrice),
-      bottleCost: paise(pricing.bottleCost), gstRate: pricing.taxMode === 'No GST' ? 0 : paise(pricing.gstRate),
-    } : null;
-    onSave({ ...draft, bottleMl: Number(draft.bottleMl), packSize: Number(draft.packSize), pricing: savedPricing,
-      lines: draft.lines.map(({ productId, basis, unit, packMl, packGrams, quantity: amount }) =>
-        ({ productId, basis, unit, packMl: packMl ? Number(packMl) : undefined,
-          packGrams: packGrams ? Number(packGrams) : undefined, quantity: Number(amount) })) });
+    onSave({ id: recipe?.id, name: draft.name, machine: draft.machine, effectiveDate: draft.effectiveDate,
+      bottleMl: Number(draft.bottleMl), packSize: Number(draft.packSize),
+      lines: draft.lines.map((line) => {
+        const { productId, basis, unit, packMl, packGrams } = line;
+        // Older servers only accept bottle and litre quantities.
+        const convertBox = basis === 'Box' && !supportsBox;
+        return { productId, basis: convertBox ? 'Bottle' : basis, unit, packMl: packMl ? Number(packMl) : undefined,
+          packGrams: packGrams ? Number(packGrams) : undefined,
+          quantity: convertBox ? amountPerBottle(line, draft) : Number(line.quantity) };
+      }) });
   }
 
   return <form onSubmit={submit}>
@@ -105,18 +76,12 @@ function RecipeForm({ recipe, data, busy, error, onSave, onClose }) {
         <label>{tr('Flavour name')}<input autoFocus required maxLength={120} value={draft.name} onChange={(e) => change('name', e.target.value)} /></label>
         <Dropdown label={tr('Machine type')} options={options(data.machines, tr)} value={draft.machine} disabled={busy} onChange={(value) => change('machine', value)} />
         <label>{tr('Bottle size (ml)')}<input required type="number" min="1" max="100000" value={draft.bottleMl} onChange={(e) => change('bottleMl', e.target.value)} /></label>
-        <label>{tr('Bottles per box')}<input required type="number" min="1" max="10000" value={draft.packSize} onChange={(e) => {
-          const packSize = e.target.value;
-          if (pricing.bottlePrice && paise(pricing.boxPrice) === paise(pricing.bottlePrice) * Number(draft.packSize)) {
-            updatePricing({ boxPrice: packSize ? String(paise(pricing.bottlePrice) * Number(packSize) / 100) : '' });
-          }
-          change('packSize', packSize);
-        }} /></label>
+        <label>{tr('Bottles per box')}<input required type="number" min="1" max="10000" value={draft.packSize} onChange={(e) => change('packSize', e.target.value)} /></label>
         <ExpiryCalendar label={tr('Recipe date')} required disabled={busy} value={draft.effectiveDate} todayValue={today()} onChange={(value) => change('effectiveDate', value)} />
       </fieldset>
       <fieldset disabled={busy} className="flavour-ingredients">
         <legend>{tr('Ingredients & packaging')}</legend>
-        <p className="muted flavour-ingredient-hint">{tr('Choose what goes into one bottle. For example, add 1 cap and 5 g of sugar.')}</p>
+        <p className="muted flavour-ingredient-hint">{tr('Select a material, then enter its quantity and unit.')}</p>
         {!data.materials.length && <p className="muted">{tr('Add raw materials in Purchase & Stock → Products to use them here.')}</p>}
         {draft.lines.map((line, index) => {
           const material = data.materials.find((item) => item.id === line.productId);
@@ -124,10 +89,16 @@ function RecipeForm({ recipe, data, busy, error, onSave, onClose }) {
           const stockUnit = material?.unit ?? line.stockUnit ?? line.unit;
           const unit = line.unit ?? stockUnit;
           const isPieceStock = stockUnit === 'Nos';
-          const compatibleUnits = isPieceStock ? ['Nos', 'Gram', 'KG', 'ML', 'Litre'] : compatibleWith(stockUnit, data.unitGroups);
+          const category = material?.category ?? line.category;
+          const packaging = ['Bottle', 'Cap', 'Label', 'Carton'].includes(category);
+          const compatibleUnits = isPieceStock && (!packaging || unit !== 'Nos')
+            ? ['Nos', 'Gram', 'KG', 'ML', 'Litre'] : compatibleWith(stockUnit, data.unitGroups);
+          const bases = ['Bottle', 'Box'];
+          if ((!packaging && unit !== 'Nos') || line.basis === 'Litre') bases.push('Litre');
           const isLiquid = unit === 'Litre' || unit === 'ML';
-          const perBottle = amountPerBottle(line, draft.bottleMl);
+          const perBottle = amountPerBottle(line, draft);
           const bottleAmount = isLiquid ? perBottle * unitFactor[unit] : perBottle;
+          const boxAmount = amountPerBox(line, draft);
           const choices = data.materials.map((item) => ({
             value: item.id, label: item.category ? item.name + ' · ' + item.category : item.name,
             disabled: draft.lines.some((other) => other.key !== line.key && other.productId === item.id),
@@ -139,13 +110,13 @@ function RecipeForm({ recipe, data, busy, error, onSave, onClose }) {
               const product = data.materials.find((item) => item.id === productId);
               const stockUnit = product?.unit;
               const { packMl, packGrams } = stockPack(product);
-              const packedUnit = stockUnit === 'Nos' && (packMl ? 'ML' : packGrams ? 'Gram' :
-                product.category === 'Ingredient' ? 'ML' : null);
+              const packedUnit = stockUnit === 'Nos' && product.category === 'Ingredient' && (packMl ? 'ML' : packGrams ? 'Gram' : null);
               const group = compatibleWith(stockUnit, data.unitGroups);
               const preferred = stockUnit === 'KG' ? 'Gram' : stockUnit === 'Litre' ? 'ML' : stockUnit;
               changeLine(line.key, { productId, unit: packedUnit || (group.includes(preferred) ? preferred : stockUnit),
                 stockUnit: undefined, packMl: packMl ?? '', packGrams: packGrams ?? '',
-                quantity: stockUnit === 'Nos' && !packedUnit ? '1' : '', basis: 'Bottle' });
+                quantity: stockUnit === 'Nos' && !packedUnit && product.category !== 'Ingredient' ? '1' : '',
+                basis: product.category === 'Carton' ? 'Box' : 'Bottle' });
             }} />
             <label>{tr('Amount')}
               <input required type="number" min="0.000000001" max="1000000" step="any" value={line.quantity}
@@ -155,9 +126,10 @@ function RecipeForm({ recipe, data, busy, error, onSave, onClose }) {
               value={unit} disabled={busy || !compatibleUnits.length} onChange={(value) => {
                 const amount = Number(line.quantity) * unitFactor[unit] / unitFactor[value];
                 const changesDimension = !compatibleWith(unit, data.unitGroups).includes(value);
-                changeLine(line.key, { unit: value, quantity: line.quantity === '' || changesDimension ? '' : Number(amount.toPrecision(15)) });
+                changeLine(line.key, { unit: value, quantity: line.quantity === '' || changesDimension ? '' : Number(amount.toPrecision(15)),
+                  ...(value === 'Nos' && line.basis === 'Litre' && { basis: 'Bottle' }) });
               }} />
-            <Dropdown label={tr('Amount is for')} options={basisOptions(data.bases, tr)} value={line.basis}
+            <Dropdown label={tr('Amount is for')} options={basisOptions(bases, tr)} value={line.basis}
               disabled={busy || !line.productId} onChange={(basis) => changeLine(line.key, { basis })} />
             <IconActionButton action="delete" label={tr('Remove ingredient {n}', { n: index + 1 })} disabled={busy || draft.lines.length === 1} onClick={() => change('lines', draft.lines.filter((item) => item.key !== line.key))} />
             {isPieceStock && isLiquid && (!knownPack.packMl || Number(line.packMl) !== knownPack.packMl) && <label className="flavour-pack-size">{tr('Liquid in one stock piece (ml)')}
@@ -169,41 +141,13 @@ function RecipeForm({ recipe, data, busy, error, onSave, onClose }) {
               <input required type="number" min="0.001" max="1000000" step="any" placeholder={tr('e.g. 5000 for a 5 kg pack')}
                 value={line.packGrams ?? ''} onChange={(e) => changeLine(line.key, { packGrams: e.target.value })} />
             </label>}
-            {line.productId && (isLiquid || line.basis === 'Litre') && Number(line.quantity) > 0 && Number(draft.bottleMl) > 0 && <div className="flavour-quantity-summary">
-              <output><strong>{displayAmount(bottleAmount, isLiquid ? 'ml' : unitLabel(unit, tr))}</strong> {tr('in one {size} ml bottle', { size: draft.bottleMl })}</output>
+            {line.productId && Number(line.quantity) > 0 && Number(draft.bottleMl) > 0 && Number(draft.packSize) > 0 && <div className="flavour-quantity-summary">
+              <output>{tr('Per bottle')} <strong>{displayAmount(bottleAmount, isLiquid ? 'ml' : unitLabel(unit, tr))}</strong></output>
+              <output>{tr('Per box')} ({draft.packSize} {tr('bottles')}) <strong>{displayAmount(boxAmount, unitLabel(unit, tr))}</strong></output>
             </div>}
           </div>;
         })}
         <button type="button" disabled={busy || draft.lines.length >= 100} onClick={() => change('lines', [...draft.lines, newLine()])}>{tr('+ Add material')}</button>
-      </fieldset>
-      <fieldset disabled={busy} className="flavour-ingredients">
-        <legend>{tr('Sales pricing')}</legend>
-        <label className="check"><input type="checkbox" checked={billingEnabled}
-          onChange={(event) => setBillingEnabled(event.target.checked)} />{tr('Enable billing for this flavour')}</label>
-        {!billingEnabled && recipe?.pricing && <p className="muted">{tr('Saving will remove this flavour’s billing pricing.')}</p>}
-        {billingEnabled && <div className="flavour-fields">
-          {priceFields.map(([key, label]) => <label key={key}>{tr(label)}
-            <input type="number" required min="0.01" max="1000000" step="0.01" value={pricing[key]}
-              onChange={(event) => {
-                const value = event.target.value;
-                updatePricing(key === 'bottlePrice' ? { bottlePrice: value,
-                  boxPrice: value && draft.packSize ? String(paise(value) * Number(draft.packSize) / 100) : '' } : { [key]: value });
-              }} />
-          </label>)}
-          <label>{tr(pricing.taxMode === 'No GST' ? 'HSN code (optional)' : 'HSN code')}
-            <input required={pricing.taxMode !== 'No GST'} inputMode="numeric" pattern="[0-9]{4,8}" value={pricing.hsn}
-              onChange={(event) => updatePricing({ hsn: event.target.value })} /></label>
-          <Dropdown label={tr('GST treatment')} options={options(data.taxModes ?? taxModes, tr)} value={pricing.taxMode}
-            disabled={busy} onChange={(taxMode) => updatePricing({ taxMode })} />
-          {pricing.taxMode !== 'No GST' && <label>{tr('GST %')}<input type="number" required min="0" max="100" step="0.01"
-            value={pricing.gstRate} onChange={(event) => updatePricing({ gstRate: event.target.value })} /></label>}
-        </div>}
-        {billingEnabled && (estimatedCost === null
-          ? <p className="muted">{tr('A material cost estimate needs a purchase rate for each recipe item.')}</p>
-          : <div className="production-actions">
-            <span>{tr('Estimated materials per bottle')} <strong>₹{(estimatedCost / 100).toFixed(2)}</strong></span>
-            <button type="button" onClick={() => updatePricing({ bottleCost: (estimatedCost / 100).toFixed(2) })}>{tr('Use estimate')}</button>
-          </div>)}
       </fieldset>
     </div>
     <footer className="dialog-footer actions">
@@ -224,14 +168,18 @@ function RecipeDetails({ recipe }) {
     <label>{tr('Batch size (litres)')}<input type="number" min="0.001" max="1000000" step="any" value={batch} onChange={(e) => setBatch(e.target.value)} /></label>
     {validBatch && <p className="muted">{bottles} {tr('full bottles')} · {Math.floor(bottles / recipe.packSize)} {tr('full boxes')}</p>}
     <div className="material-table-wrap"><table className="material-table">
-      <thead><tr><th>{tr('Material')}</th><th>{tr('Per bottle')}</th><th>{tr('Per litre')}</th><th>{tr('Batch quantity')}</th></tr></thead>
+      <thead><tr><th>{tr('Material')}</th><th>{tr('Per bottle')}</th><th>{tr('Per box')}</th><th>{tr('Per litre')}</th><th>{tr('Batch quantity')}</th></tr></thead>
       <tbody>{recipe.lines.map((line) => {
-        const perBottle = amountPerBottle(line, recipe.bottleMl);
-        const batchQuantity = line.basis === 'Litre' ? line.quantity * litres : perBottle * bottles;
+        const perBottle = amountPerBottle(line, recipe);
+        const perLitre = line.basis === 'Litre' ? line.quantity : perBottle * 1000 / recipe.bottleMl;
+        const batchQuantity = line.basis === 'Box' && line.category === 'Carton'
+          ? line.quantity * Math.floor(bottles / recipe.packSize)
+          : line.basis === 'Litre' ? line.quantity * litres : perBottle * bottles;
         const liquid = line.unit === 'Litre' || line.unit === 'ML';
         return <tr key={line.productId}><td>{line.name}</td>
           <td>{liquid ? recipeAmount(perBottle * unitFactor[line.unit], 'ML', tr) : recipeAmount(perBottle, line.unit, tr)}</td>
-          <td>{recipeAmount(amountPerLitre(line, recipe.bottleMl), line.unit, tr)}</td>
+          <td>{recipeAmount(amountPerBox(line, recipe), line.unit, tr)}</td>
+          <td>{recipeAmount(perLitre, line.unit, tr)}</td>
           <td>{validBatch ? recipeAmount(batchQuantity, line.unit, tr) : '—'}</td></tr>;
       })}</tbody>
     </table></div>

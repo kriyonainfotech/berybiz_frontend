@@ -110,6 +110,7 @@ function BatchForm({ api, dialog, data, busy, onSave, onDismiss }) {
   const wastageError = wastageValid ? '' : tr('Enter whole bottles of wastage from 0 to {count}.', { count: count(batch.expectedBottles) });
   const needsReason = action === 'pause' || action === 'stop';
   const available = (value) => !data.batches.some((item) => item.machine === value && ['running', 'paused'].includes(item.status));
+  const resumeBlocked = action === 'resume' && batch?.status === 'stopped' && !available(batch.machine);
   const flavours = data.flavours.filter((item) => item.machine === machine);
 
   function isValidWastage(value) {
@@ -174,10 +175,14 @@ function BatchForm({ api, dialog, data, busy, onSave, onDismiss }) {
           <textarea rows={3} required={reason === 'Other'} maxLength={240} disabled={busy} value={note}
             onChange={(event) => setNote(event.target.value)} />
         </label>
-        {action === 'stop' && <p className="muted">{tr('The machine becomes available. Complete this batch afterward to record output and stock usage.')}</p>}
+        {action === 'stop' && <p className="muted">{tr('The machine becomes available. Resume, complete or delete this batch afterward.')}</p>}
       </>}
-      {action === 'resume' && <p>{tr('Resume production for this batch?')}</p>}
-      {action === 'delete' && <p>{tr('Delete this batch and reverse its finished stock and material usage?')}</p>}
+      {action === 'resume' && (resumeBlocked
+        ? <p role="alert" className="error">{tr('This machine already has an open batch. Finish or stop it before resuming this batch.')}</p>
+        : <p>{tr(batch?.status === 'stopped' ? 'Restart production for this stopped batch?' : 'Resume production for this batch?')}</p>)}
+      {action === 'delete' && <p>{tr(batch?.status === 'stopped'
+        ? 'Delete this stopped batch and release its reserved materials?'
+        : 'Delete this batch and reverse its finished stock and material usage?')}</p>}
       {changesOutput && <>
         <div className="production-fields">
           <label>{tr('Full boxes made')}<input autoFocus type="number" required min="0" max={Math.floor(batch.expectedBottles / batch.recipe.packSize)}
@@ -208,7 +213,7 @@ function BatchForm({ api, dialog, data, busy, onSave, onDismiss }) {
     <footer className="dialog-footer actions">
       <button type="button" autoFocus={action === 'delete'} disabled={busy} onClick={onDismiss}>{tr('Cancel')}</button>
       {action === 'delete' ? <IconActionButton action="delete" type="submit" label={tr('Delete batch')} disabled={busy} aria-busy={busy} /> :
-        <button type="submit" className="primary" disabled={busy || (action === 'start' && !canStart)}>
+        <button type="submit" className="primary" disabled={busy || (action === 'start' && !canStart) || resumeBlocked}>
           {busy ? tr('Saving...') : tr(action === 'edit' ? 'Save changes' : titles[action])}
         </button>}
     </footer>
@@ -236,15 +241,33 @@ function BatchDetails({ batch }) {
   </div>;
 }
 
+function ClockIcon() {
+  return <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5v5l3.2 2" /></svg>;
+}
+
+function PlayIcon() {
+  return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6.5v11l9-5.5-9-5.5Z" /></svg>;
+}
+
+function CheckIcon() {
+  return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7" /></svg>;
+}
+
 function LiveBatchActions({ batch, canEdit, busy, onOpen }) {
   const { tr } = useLanguage();
-  return <div className="production-actions">
-    <button type="button" onClick={() => onOpen('view', batch)}>{tr('Timeline')}</button>
+  return <div className="production-actions production-batch-actions">
+    <button type="button" className="batch-action-btn show-time" onClick={() => onOpen('view', batch)}>
+      <ClockIcon /><span>{tr('Show time')}</span>
+    </button>
     {canEdit && <>
-      {batch.status === 'running' && <button type="button" disabled={busy} onClick={() => onOpen('pause', batch)}>{tr('Pause')}</button>}
-      {batch.status === 'paused' && <button type="button" disabled={busy} onClick={() => onOpen('resume', batch)}>{tr('Resume')}</button>}
-      <button type="button" className="danger" disabled={busy} onClick={() => onOpen('stop', batch)}>{tr('Stop')}</button>
-      <button type="button" className="primary" disabled={busy} onClick={() => onOpen('complete', batch)}>{tr('Complete')}</button>
+      {batch.status === 'running' && <button type="button" className="batch-action-btn" disabled={busy} onClick={() => onOpen('pause', batch)}>{tr('Pause')}</button>}
+      {batch.status === 'paused' && <button type="button" className="batch-action-btn resume" disabled={busy} onClick={() => onOpen('resume', batch)}>
+        <PlayIcon /><span>{tr('Resume')}</span>
+      </button>}
+      <button type="button" className="batch-action-btn danger" disabled={busy} onClick={() => onOpen('stop', batch)}>{tr('Stop')}</button>
+      <button type="button" className="batch-action-btn primary" disabled={busy} onClick={() => onOpen('complete', batch)}>
+        <CheckIcon /><span>{tr('Complete')}</span>
+      </button>
     </>}
   </div>;
 }
@@ -364,11 +387,29 @@ export default function Production({ api, Dialog, admin, actions }) {
             <td role="cell" data-label={tr('Actual')}>{batch.actualBottles == null ? '—' : count(batch.actualBottles)}</td>
             <td role="cell" data-label={tr('Wastage')}>{batch.wastage == null ? '—' : count(batch.wastage)}</td>
             <td role="cell" data-label={tr('Status')}><span className={'pill production-status ' + batch.status}>{tr(labels[batch.status])}</span></td>
-            <td role="cell" data-label={tr('Actions')}><div className="production-actions">
-              <MaterialActions label={batch.flavourName + ' ' + tr('batch')} disabled={busy} onHistory={() => open('view', batch)}
-                onEdit={canEdit && batch.status === 'completed' ? () => open('edit', batch) : undefined}
-                onDelete={canDelete && batch.status === 'completed' ? () => open('delete', batch) : undefined} />
-              {canEdit && batch.status === 'stopped' && <button type="button" className="primary" disabled={busy} onClick={() => open('complete', batch)}>{tr('Complete')}</button>}
+            <td role="cell" data-label={tr('Actions')}><div className="production-actions production-batch-actions">
+              <button type="button" className="batch-action-btn show-time" disabled={busy}
+                title={tr('Show time') + ' · ' + batch.flavourName}
+                onClick={() => open('view', batch)}>
+                <ClockIcon /><span>{tr('Show time')}</span>
+              </button>
+              {canEdit && batch.status === 'stopped' && (() => {
+                const machineBusy = data.batches.some((item) => item.id !== batch.id && item.machine === batch.machine && ['running', 'paused'].includes(item.status));
+                return <>
+                  <button type="button" className="batch-action-btn resume" disabled={busy || machineBusy}
+                    title={machineBusy ? tr('This machine already has an open batch. Finish or stop it before resuming this batch.') : tr('Resume')}
+                    onClick={() => open('resume', batch)}>
+                    <PlayIcon /><span>{tr('Resume')}</span>
+                  </button>
+                  <button type="button" className="batch-action-btn primary" disabled={busy} onClick={() => open('complete', batch)}>
+                    <CheckIcon /><span>{tr('Complete')}</span>
+                  </button>
+                </>;
+              })()}
+              {(canEdit && batch.status === 'completed' || canDelete && ['completed', 'stopped'].includes(batch.status)) &&
+                <MaterialActions label={batch.flavourName + ' ' + tr('batch')} disabled={busy}
+                  onEdit={canEdit && batch.status === 'completed' ? () => open('edit', batch) : undefined}
+                  onDelete={canDelete && ['completed', 'stopped'].includes(batch.status) ? () => open('delete', batch) : undefined} />}
             </div></td>
           </tr>)}</tbody>
         </table></div> : <p className="muted production-directory-empty">{tr(date ? 'No batches started on this date.' : 'No production batches yet.')}</p>}

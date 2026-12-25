@@ -2,7 +2,7 @@ import { IconActionButton } from './MaterialActions.jsx';
 import { useEffect, useState } from 'react';
 import Dropdown from './Dropdown.jsx';
 import ExpiryCalendar from './ExpiryCalendar.jsx';
-import RoFilter, { CameraCapture, FilterForm, ReportForm, slotsLabel, slotHours } from './RoFilter.jsx';
+import RoFilter, { CameraCapture, ReportForm, slotsLabel, slotHours } from './RoFilter.jsx';
 import PageHeader from './PageHeader.jsx';
 import './Tasks.css';
 import { apiUrl } from '../api.js';
@@ -17,7 +17,7 @@ const monthFormat = new Intl.DateTimeFormat('en-IN', { month: 'long', year: 'num
 const dayFormat = new Intl.DateTimeFormat('en-IN', { dateStyle: 'full', timeZone: 'UTC' });
 const cardDateFormat = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 const dayMs = 86_400_000;
-const categories = ['General', 'Daily RO reporting', 'RO cartridge check', 'Machine oiling'];
+const categories = ['General', 'Daily RO reporting', 'RO cartridge check', 'Machine oiling', 'Sugar filter clean'];
 const recurrence = [{ value: 0, label: 'One time' }, { value: 1, label: 'Every day' }, { value: 7, label: 'Every 7 days' }];
 const maintenanceRepeat = {
   'RO cartridge check': 'Cartridge check every 7 days',
@@ -28,7 +28,7 @@ const categoryLabel = (kind) => ({
   'RO cartridge check': 'Cartridge check',
 }[kind] ?? kind);
 const categoryChoices = (values) => values.map((value) => ({ value, label: categoryLabel(value) }));
-const category = (task) => task.source === 'Weekly oiling' ? 'Machine oiling' : task.kind ?? (task.source === 'Assigned' ? 'General' : task.source);
+const category = (task) => task?.source === 'Weekly oiling' ? 'Machine oiling' : task?.kind ?? (task?.source === 'Assigned' ? 'General' : task?.source);
 const taskTitle = (task) => ['Daily RO reporting', 'RO cartridge check'].includes(category(task))
   ? categoryLabel(category(task)) : task.title;
 const managed = (task) => Boolean(task.version);
@@ -54,6 +54,21 @@ function RoSlotStatus({ task, detailed = false }) {
     </div>
   </div>;
 }
+function OilingChecklistStatus({ task }) {
+  const { tr } = useLanguage();
+  if (category(task) !== 'Machine oiling' || !Array.isArray(task.machinesCovered) || !task.machinesCovered.length) return null;
+  const coveredIds = new Set(task.machinesCovered.map(({ id }) => id));
+  const doneCount = task.status === 'Done'
+    ? coveredIds.size
+    : (task.checkedMachineIds ?? []).filter((id) => coveredIds.has(id)).length;
+  const state = doneCount === coveredIds.size ? 'reported' : doneCount > 0 ? 'open' : 'upcoming';
+  return <div className="task-oiling-progress">
+    <span className="task-ro-pill" data-state={state}>
+      {doneCount}/{coveredIds.size} {tr('machines oiled')}
+    </span>
+  </div>;
+}
+
 const updateLabel = (task) => ({
   'RO cartridge check': 'Confirm cartridge check',
   General: 'Update status',
@@ -211,14 +226,15 @@ function DailyRoCompletion({ task, api, Dialog, supported, onClose, onComplete }
   </Dialog>;
 }
 
-export default function Tasks({ api, Dialog, admin, roActions, onOpenRoReports }) {
+export default function Tasks({ api, Dialog, admin, roActions, onOpenRoReports, initialDay }) {
   const { tr, lang, translateMessage } = useLanguage();
   const [data, setData] = useState(null);
   const [status, setStatus] = useState('');
   const [person, setPerson] = useState('');
-  const [calendarMonth, setCalendarMonth] = useState('');
-  const [chosenDay, setChosenDay] = useState(undefined);
+  const [calendarMonth, setCalendarMonth] = useState(initialDay?.slice(0, 7) ?? '');
+  const [chosenDay, setChosenDay] = useState(initialDay);
   const [source, setSource] = useState(() => {
+    if (initialDay) return '';
     const saved = readView('tasks-source', ['', 'Assigned', 'Weekly oiling', ...categories], '');
     return { Assigned: 'General', 'Weekly oiling': 'Machine oiling' }[saved] ?? saved;
   });
@@ -241,7 +257,9 @@ export default function Tasks({ api, Dialog, admin, roActions, onOpenRoReports }
   async function refresh() {
     setError('');
     try {
-      setData(await api(taskPath));
+      const result = await api(taskPath);
+      setData(result);
+      return result;
     } catch (failure) {
       setError(failure.message);
     }
@@ -283,11 +301,30 @@ export default function Tasks({ api, Dialog, admin, roActions, onOpenRoReports }
     }
     setFormError('');
     const details = scope === 'series' ? task.series : task;
+    const covered = task?.machinesCovered ?? [];
+    const hasCovered = Boolean(task && category(task) === 'Machine oiling' && covered.length > 0);
+    const initialChecked = hasCovered
+      ? (task.status === 'Done'
+        ? covered.map(({ id }) => id)
+        : (task.checkedMachineIds ?? []).filter((mid) => covered.some(({ id }) => id === mid)))
+      : [];
+    const initialStatus = task
+      ? (hasCovered && task.status !== 'Done'
+        ? (initialChecked.length === covered.length ? 'Done' : initialChecked.length > 0 ? 'In progress' : 'Pending')
+        : (category(task) !== 'General' || task.status === 'Done' ? 'Done' : 'Pending'))
+      : 'Pending';
+    const initialSelectedMachines = details?.machinesCovered?.length
+      ? details.machinesCovered.map(({ id }) => id)
+      : (details?.kind === 'Machine oiling' && details?.machineId === allMachines
+        ? (data?.machines ?? []).map(({ id }) => id)
+        : []);
     setEditor({ mode, task, details, scope, id: task?.id ?? crypto.randomUUID(), assigneeId: details?.assigneeId ?? '',
-      priority: details?.priority ?? 'Normal', status: task && (category(task) !== 'General' || task.status === 'Done') ? 'Done' : 'Pending',
+      priority: details?.priority ?? 'Normal', status: initialStatus,
       kind: details?.kind ?? 'General', repeatEvery: details?.repeatEvery ?? 0, machineId: details?.machineId ?? '',
+      selectedMachineIds: initialSelectedMachines, checkedMachineIds: initialChecked,
       includeSundays: details?.includeSundays !== false,
-      dueDate: details?.dueDate ?? (selectedDay || data?.today), completionPhoto: '' });
+      dueDate: details?.dueDate ?? (selectedDay || data?.today), dueTime: details?.dueTime ?? (task ? '' : '18:00'),
+      completionPhoto: '' });
   }
 
   function manage(mode, task) {
@@ -299,11 +336,25 @@ export default function Tasks({ api, Dialog, admin, roActions, onOpenRoReports }
     if (busy) return;
     const form = new FormData(event.currentTarget);
     const { mode, task, details, scope, id } = editor;
+    const series = scope === 'series';
+    if (mode === 'assignment' && editor.kind === 'Machine oiling' && editor.machineId === allMachines &&
+      !series && !editor.selectedMachineIds?.length) {
+      setFormError('Select at least one machine for the oiling checklist.');
+      return;
+    }
+    if (mode === 'assignment' && editor.dueTime && !data.dueTimeSupported) {
+      setFormError('Restart the backend and refresh Tasks before saving a due time.');
+      return;
+    }
+    if (isOilingUpdate && hasOilingChecklist && editor.status === 'Done' &&
+      editor.checkedMachineIds.length < task.machinesCovered.length) {
+      setFormError('Check all listed machines before completing this task.');
+      return;
+    }
     if (requiresLivePhoto && !editor.completionPhoto) {
       setFormError('Capture a live completion photo before saving.');
       return;
     }
-    const series = scope === 'series';
     const path = 'tasks/' + (series ? 'schedules/' + encodeURIComponent(task.scheduleId) : encodeURIComponent(id));
     setFormError('');
     setBusy(true);
@@ -315,8 +366,9 @@ export default function Tasks({ api, Dialog, admin, roActions, onOpenRoReports }
       } else if (mode === 'assignment') {
         const assignmentBody = {
           id, version: details?.version, title: form.get('title'), description: form.get('description'),
-          dueDate: editor.dueDate, priority: editor.priority, assigneeId: editor.assigneeId,
+          dueDate: editor.dueDate, dueTime: editor.dueTime || undefined, priority: editor.priority, assigneeId: editor.assigneeId,
           kind: editor.kind, repeatEvery: !task || series ? editor.repeatEvery : 0, machineId: editor.machineId,
+          ...(editor.kind === 'Machine oiling' && editor.machineId === allMachines && !series && { machineIds: editor.selectedMachineIds }),
           ...(data.sundayScheduling && (!task || series) && editor.repeatEvery > 0 && { includeSundays: editor.includeSundays }),
         };
         await api(task ? path + '/assignment' : 'tasks', task ? 'PATCH' : 'POST', assignmentBody);
@@ -325,10 +377,21 @@ export default function Tasks({ api, Dialog, admin, roActions, onOpenRoReports }
           photo: editor.completionPhoto });
       } else {
         await api(path + '/progress', 'PATCH', { status: editor.status, version: task.version,
+          ...(isOilingUpdate && hasOilingChecklist && { checkedMachineIds: editor.checkedMachineIds }),
           photo: isOilingUpdate ? (editor.status === 'Done' ? editor.completionPhoto || undefined : undefined) :
             await readPhoto(form.get('photo')), remarks: form.get('remarks') ?? undefined });
       }
+      const result = await refresh();
       if (mode === 'assignment') {
+        if (editor.dueTime) {
+          const scheduleId = series ? task.scheduleId : !task && editor.repeatEvery ? id : null;
+          const saved = result?.tasks.find((row) => scheduleId ? row.scheduleId === scheduleId : row.id === id);
+          const savedDetails = scheduleId ? saved?.series : saved;
+          if (!result?.dueTimeSupported || (!scheduleId && !saved) || (savedDetails && savedDetails.dueTime !== editor.dueTime)) {
+            setFormError('Could not verify the saved due time. Refresh Tasks and check the task.');
+            return;
+          }
+        }
         setView('schedule');
         setStatus('');
         setPerson('');
@@ -336,7 +399,6 @@ export default function Tasks({ api, Dialog, admin, roActions, onOpenRoReports }
         saveView('tasks-source', '');
       }
       setEditor(null);
-      await refresh();
     } catch (failure) {
       setFormError(failure.message);
     } finally {
@@ -344,30 +406,7 @@ export default function Tasks({ api, Dialog, admin, roActions, onOpenRoReports }
     }
   }
 
-  async function completeCartridgeCheck(remarks) {
-    if (busy) return;
-    const task = editor.task;
-    setFormError('');
-    setBusy(true);
-    try {
-      if (managed(task)) {
-        await api('tasks/' + encodeURIComponent(task.id) + '/progress', 'PATCH', {
-          status: 'Done', version: task.version, remarks,
-        });
-      } else {
-        await api('ro-filter/filter-check', 'POST', { taskId: task.sourceId, remarks });
-      }
-      setEditor(null);
-      await refresh();
-    } catch (failure) {
-      setFormError(failure.message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const rows = (data?.tasks ?? []).filter((row) =>
-    row.source === 'Assigned' || row.source === 'RO cartridge check' || managed(row));
+  const rows = (data?.tasks ?? []).filter((row) => row.source === 'Assigned' || managed(row));
   const month = calendarMonth || data?.today.slice(0, 7);
   const selectedDay = chosenDay === undefined ? data?.today : chosenDay;
   function switchView(next) {
@@ -387,18 +426,31 @@ export default function Tasks({ api, Dialog, admin, roActions, onOpenRoReports }
   const assignment = editor?.mode === 'assignment';
   const task = editor?.task;
   const isOilingUpdate = editor?.mode === 'update' && category(task) === 'Machine oiling';
+  const cartridgeCompletion = editor?.mode === 'update' && category(task) === 'RO cartridge check';
+  const hasOilingChecklist = Boolean(task?.machinesCovered?.length > 0);
   const showOilingCamera = isOilingUpdate && editor.status === 'Done';
   const requiresLivePhoto = showOilingCamera && !(task.status === 'Done' && task.hasPhoto);
   const seriesEdit = editor?.scope === 'series';
   const choosingScope = editor?.mode.endsWith('-scope');
   const canManage = (row) => admin && managed(row) && (!row.scheduleId || (data.recurringEdits && row.status !== 'Done'));
-  const cartridgeCompletion = editor?.mode === 'update' && category(task) === 'RO cartridge check';
   const dailyRoCompletion = editor?.mode === 'update' && category(task) === 'Daily RO reporting';
   const supportsScheduling = Array.isArray(data?.taskTypes) && Array.isArray(data?.machines);
-  const assignmentTypes = supportsScheduling ? data.taskTypes : ['General'];
+  const sugarCleaning = editor?.kind === 'Sugar filter clean';
+  const assignmentTypes = !supportsScheduling ? ['General'] : data.taskTypes.filter((kind) =>
+    categories.includes(kind) && (!task || sugarCleaning || kind !== 'Sugar filter clean'));
   const machineOptions = (data?.machines ?? []).map(({ id, name }) => ({ value: id, label: name }));
-  const assignmentMachineOptions = (!task || editor?.machineId === allMachines) && machineOptions.length
-    ? [{ value: allMachines, label: tr('All machines') }, ...machineOptions] : machineOptions;
+  const isLegacySingleMachine = Boolean(task && editor?.kind === 'Machine oiling' && editor?.machineId && editor.machineId !== allMachines);
+  const legacyMachineName = isLegacySingleMachine
+    ? machineOptions.find(({ value }) => value === editor.machineId)?.label ?? task?.title
+    : '';
+  const checklistMachines = (() => {
+    if (seriesEdit && editor?.details?.machinesCovered?.length) return editor.details.machinesCovered;
+    const map = new Map();
+    for (const item of [...(data?.machines ?? []), ...(editor?.details?.machinesCovered ?? [])]) {
+      if (!map.has(item.id)) map.set(item.id, item);
+    }
+    return [...map.values()].sort((a, b) => a.name.localeCompare(b.name));
+  })();
   const photoUrl = task?.photoUrl ? apiUrl(task.photoUrl) : (task?.hasPhoto ? apiUrl('/api/tasks/' + encodeURIComponent(task.id) + '/photo') : null);
 
   return <div className="outlet-module tasks-page">
@@ -459,13 +511,15 @@ export default function Tasks({ api, Dialog, admin, roActions, onOpenRoReports }
                   <h3>{title}</h3>
                   <p>{taskDescription(row)}</p>
                   <RoSlotStatus task={row} />
+                  <OilingChecklistStatus task={row} />
                 </div>
                 {renderTaskStatus(row)}
               </div>
               <dl className="task-card-metadata">
                 <div><dt>{tr('Assignee')}</dt><dd>{row.assignee}</dd></div>
                 <div><dt>{tr(reviewing ? 'Completed' : 'Due date')}</dt>
-                  <dd><time dateTime={date}>{cardDateFormat.format(new Date(date + 'T00:00:00Z'))}</time></dd>
+                  <dd><time dateTime={date}>{cardDateFormat.format(new Date(date + 'T00:00:00Z'))}</time>
+                    {!reviewing && row.dueTime && <small>{row.dueTime} IST</small>}</dd>
                 </div>
                 <div><dt>{tr('Priority')}</dt><dd><span className="task-tag" data-tag={row.priority}>{tr(row.priority)}</span></dd></div>
               </dl>
@@ -481,10 +535,12 @@ export default function Tasks({ api, Dialog, admin, roActions, onOpenRoReports }
             return <tr key={row.id} role="row">
             <td role="cell" data-label={tr('Task')}><strong>{tr(taskTitle(row))}</strong>
               <small className="flavour-row-meta">{taskDescription(row)}</small>
-              <RoSlotStatus task={row} /></td>
+              <RoSlotStatus task={row} />
+              <OilingChecklistStatus task={row} /></td>
             <td role="cell" data-label={tr('Assignee')}>{row.assignee}</td>
             <td role="cell" data-label={tr(view === 'review' ? 'Completed' : 'Due date')}>
               <time dateTime={date}>{cardDateFormat.format(new Date(date + 'T00:00:00Z'))}</time>
+              {!reviewing && row.dueTime && <small className="flavour-row-meta">{row.dueTime} IST</small>}
             </td>
             <td role="cell" data-label={tr('Priority')}><span className="task-tag" data-tag={row.priority}>{tr(row.priority)}</span></td>
             <td role="cell" data-label={tr('Status')}>{renderTaskStatus(row)}</td>
@@ -513,15 +569,33 @@ export default function Tasks({ api, Dialog, admin, roActions, onOpenRoReports }
       <div className="dialog-body outlet-fields">
         <dl className="outlet-totals">
           <div><dt>{tr('Assignee')}</dt><dd>{task.assignee}</dd></div>
-          <div><dt>{tr('Due date')}</dt><dd>{task.dueDate}</dd></div>
+          <div><dt>{tr('Due date')}</dt><dd>{task.dueDate}{task.dueTime && ' · ' + task.dueTime + ' IST'}</dd></div>
           <div><dt>{tr('Status')}</dt><dd>{tr(task.displayStatus)}</dd></div>
         </dl>
         <p>{tr(categoryLabel(category(task)))} / {repeatLabel(task)}</p>
         <RoSlotStatus task={task} detailed />
         {task.description && <p>{task.description}</p>}
-        {task.machinesCovered?.length > 0 && <div><strong>{tr('Machines to oil')}</strong>
-          <ul>{task.machinesCovered.map(({ id, name }) => <li key={id}>{name}</li>)}</ul>
-        </div>}
+        {task.machinesCovered?.length > 0 && (() => {
+          const checkedSet = task.status === 'Done'
+            ? new Set(task.machinesCovered.map(({ id }) => id))
+            : new Set(task.checkedMachineIds ?? []);
+          const doneCount = task.machinesCovered.filter(({ id }) => checkedSet.has(id)).length;
+          return <div className="task-machine-checklist view-mode">
+            <div className="task-machine-checklist-header">
+              <strong>{tr('Machines to oil')}</strong>
+              <span className="task-ro-pill" data-state={doneCount === task.machinesCovered.length ? 'reported' : doneCount > 0 ? 'open' : 'upcoming'}>
+                {doneCount}/{task.machinesCovered.length} {tr('oiled')}
+              </span>
+            </div>
+            <ul className="task-machine-check-list">{task.machinesCovered.map(({ id, name }) => {
+              const checked = checkedSet.has(id);
+              return <li key={id} data-checked={checked}>
+                <span className="task-machine-check-icon" aria-hidden="true">{checked ? '✓' : ''}</span>
+                <span>{name}</span>
+              </li>;
+            })}</ul>
+          </div>;
+        })()}
         {task.readings && <dl className="outlet-totals">
           <div><dt>{tr('Pressure (bar)')}</dt><dd>{task.readings.pressure}</dd></div>
           <div><dt>{tr('TDS')}</dt><dd>{task.readings.tds}</dd></div>
@@ -546,11 +620,6 @@ export default function Tasks({ api, Dialog, admin, roActions, onOpenRoReports }
     </Dialog>}
     {dailyRoCompletion && <DailyRoCompletion task={task} api={api} Dialog={Dialog} supported={data.dailyRoReports}
       onClose={() => setEditor(null)} onComplete={async () => { setEditor(null); await refresh(); }} />}
-    {cartridgeCompletion && <Dialog title={tr(taskTitle(task))} className="team-member-dialog production-dialog" busy={busy} onDismiss={() => setEditor(null)}>
-      {!managed(task) || data.cartridgeCheckConfirmation ?
-        <FilterForm task={task} busy={busy} error={translateMessage(formError)} onConfirm={completeCartridgeCheck} onClose={() => setEditor(null)} /> :
-        <p className="dialog-body" role="status">{tr('Reload after the backend updates to confirm this cartridge check.')}</p>}
-    </Dialog>}
     {choosingScope && <Dialog title={lang === 'gu' ? (editor.mode === 'assignment-scope' ? 'કયા કાર્યોમાં ફેરફાર કરવો છે?' : 'કયા કાર્યો કાઢી નાખવા છે?') : (editor.mode === 'assignment-scope' ? 'Which tasks do you want to edit?' : 'Which tasks do you want to delete?')}
       className="outlet-dialog" onDismiss={() => setEditor(null)}>
       <div className="dialog-body outlet-fields">
@@ -562,7 +631,7 @@ export default function Tasks({ api, Dialog, admin, roActions, onOpenRoReports }
       </div>
       <footer className="dialog-footer actions"><button type="button" onClick={() => setEditor(null)}>{tr('Cancel')}</button></footer>
     </Dialog>}
-    {editor && editor.mode !== 'view' && !cartridgeCompletion && !dailyRoCompletion && !choosingScope && <Dialog
+    {editor && editor.mode !== 'view' && !dailyRoCompletion && !choosingScope && <Dialog
       title={editor.mode === 'delete' ? (lang === 'gu' ? (seriesEdit ? 'રિપીટ સીરિઝ કાઢી નાખવી?' : 'કાર્ય કાઢી નાખવું?') : (seriesEdit ? 'Delete repeating series?' : 'Delete task?')) :
         editor.mode === 'stop' ? (lang === 'gu' ? 'રિપીટ બંધ કરવું?' : 'Stop repeat?') : assignment ? (lang === 'gu' ? (seriesEdit ? 'રિપીટ સીરિઝ બદલો' : task ? 'કાર્ય બદલો' : 'કાર્ય ઉમેરો') : (seriesEdit ? 'Edit repeating series' : task ? 'Edit task' : 'Add task')) : task.title}
       className={assignment ? 'outlet-dialog task-assignment-dialog' : 'outlet-dialog'} busy={busy} onDismiss={() => setEditor(null)}>
@@ -575,17 +644,55 @@ export default function Tasks({ api, Dialog, admin, roActions, onOpenRoReports }
             : assignment ? <>
             {!supportsScheduling && <p role="status">{tr('General tasks are available. Reload after the backend updates to add maintenance tasks or repeats.')}</p>}
             {seriesEdit && <p>{tr('Changes apply to regular repeats. Completed tasks and individually saved occurrences keep their details.')}</p>}
-            <div className="task-assignment-grid task-assignment-details">
-            <Dropdown label={tr('Task type')} value={editor.kind} options={categoryChoices(assignmentTypes).map((c) => ({ ...c, label: tr(c.label) }))} disabled={!supportsScheduling || seriesEdit}
+            <div className={editor.kind === 'General' || isLegacySingleMachine ? 'task-assignment-grid task-assignment-details' : 'task-assignment-grid task-assignment-details single-column'}>
+            <Dropdown label={tr('Task type')} value={editor.kind} options={categoryChoices(assignmentTypes).map((c) => ({ ...c, label: tr(c.label) }))} disabled={!supportsScheduling || seriesEdit || sugarCleaning && Boolean(task)}
               onChange={(kind) => setEditor((current) => kind === current.kind ? current : {
-                ...current, kind, machineId: '',
-                repeatEvery: task ? 0 : kind === 'Daily RO reporting' ? 1 : maintenanceRepeat[kind] ? 7 : 0,
+                ...current, kind,
+                machineId: kind === 'Machine oiling' && machineOptions.length ? allMachines : '',
+                selectedMachineIds: kind === 'Machine oiling' ? (data?.machines ?? []).map(({ id }) => id) : [],
+                repeatEvery: task ? 0 : ['Daily RO reporting', 'Sugar filter clean'].includes(kind) ? 1 : maintenanceRepeat[kind] ? 7 : 0,
+                includeSundays: kind === 'Sugar filter clean' || current.includeSundays,
               })} />
             {editor.kind === 'General' && <label>{tr('Task title')}<input name="title" defaultValue={editor.details?.title} required maxLength={120} /></label>}
-            {editor.kind === 'Machine oiling' && <Dropdown label={tr('Machine')} placeholder={tr('Select a machine')}
-              value={editor.machineId} options={assignmentMachineOptions} disabled={seriesEdit}
-              onChange={(machineId) => setEditor({ ...editor, machineId })} />}
-            {editor.kind === 'Machine oiling' && editor.machineId === allMachines && <p className="muted">{tr('One oiling task for all active machines.')}</p>}
+            {isLegacySingleMachine && <label>{tr('Machine')}<input type="text" value={legacyMachineName} readOnly disabled /></label>}
+            {editor.kind === 'Machine oiling' && editor.machineId === allMachines && <div className="task-machine-checklist">
+              <div className="task-machine-checklist-header">
+                <strong>{tr('Machines checklist')}</strong>
+                <span className="task-machine-checklist-count">
+                  {(seriesEdit ? checklistMachines.length : editor.selectedMachineIds.length)}/{checklistMachines.length} {tr('selected')}
+                </span>
+                {!seriesEdit && checklistMachines.length > 1 && <button type="button" className="task-checklist-toggle"
+                  onClick={() => setEditor((current) => ({
+                    ...current,
+                    selectedMachineIds: current.selectedMachineIds.length === checklistMachines.length
+                      ? [] : checklistMachines.map(({ id }) => id),
+                  }))}>
+                  {tr(editor.selectedMachineIds.length === checklistMachines.length ? 'Clear all' : 'Select all')}
+                </button>}
+              </div>
+              {checklistMachines.length ? <div className="task-machine-checklist-grid">
+                {checklistMachines.map(({ id, name }) => {
+                  const checked = seriesEdit || editor.selectedMachineIds.includes(id);
+                  return <label key={id} className="task-machine-check-item" data-checked={checked}>
+                    <input type="checkbox" checked={checked} disabled={seriesEdit}
+                      onChange={(event) => {
+                        const isChecked = event.target.checked;
+                        setEditor((current) => ({
+                          ...current,
+                          selectedMachineIds: isChecked
+                            ? [...new Set([...current.selectedMachineIds, id])]
+                            : current.selectedMachineIds.filter((itemId) => itemId !== id),
+                        }));
+                        setFormError('');
+                      }} />
+                    <span title={name}>{name}</span>
+                  </label>;
+                })}
+              </div> : <p className="muted">{tr('No active machines found. Add machines in Machinery first.')}</p>}
+              <p className="muted task-machine-checklist-note">{tr('One oiling task for all selected machines, assigned to the chosen team member.')}</p>
+            </div>}
+            {editor.kind === 'Machine oiling' && !machineOptions.length && !editor.machineId &&
+              <p className="muted task-assignment-description">{tr('No active machines found. Add machines in Machinery first.')}</p>}
             <label className="task-assignment-description">{tr('Description')} <small>{tr('(optional)')}</small>
               <textarea name="description" defaultValue={editor.details?.description} maxLength={1000} rows={3} />
             </label>
@@ -599,27 +706,76 @@ export default function Tasks({ api, Dialog, admin, roActions, onOpenRoReports }
               onChange={(assigneeId) => setEditor({ ...editor, assigneeId })} />
             <Dropdown label={tr('Priority')} value={editor.priority} options={choices(data.priorities, tr)}
               disabled={busy} onChange={(priority) => setEditor({ ...editor, priority })} />
-            {(!task || seriesEdit) && supportsScheduling && <Dropdown label={tr('Repeat')} value={String(editor.repeatEvery)}
+            <ExpiryCalendar label={tr('Due date')} value={editor.dueDate} todayValue={data.today} required disabled={busy}
+              onChange={(dueDate) => setEditor((current) => ({ ...current, dueDate }))} />
+            <label>{tr('Due time (IST)')}
+              <input type="time" name="dueTime" required={!task || Boolean(editor.details?.dueTime)} value={editor.dueTime}
+                onChange={(event) => {
+                  setEditor({ ...editor, dueTime: event.target.value });
+                  setFormError('');
+                }} />
+              {!data.dueTimeSupported && <small className="error">{tr('Restart the backend and refresh Tasks before saving a due time.')}</small>}
+            </label>
+            {(!task || seriesEdit) && supportsScheduling && <Dropdown label={tr('Repeat')} value={String(editor.repeatEvery)} disabled={sugarCleaning}
               options={recurrence.filter(({ value }) => !seriesEdit || value !== 0).map(({ value, label }) => ({
-                value: String(value), label: value === 7 ? (maintenanceRepeat[editor.kind] ?? label) : label,
+                value: String(value), label: tr(value === 7 ? (maintenanceRepeat[editor.kind] ?? label) : label),
               }))}
               onChange={(value) => setEditor({ ...editor, repeatEvery: Number(value) })} />}
-            <ExpiryCalendar label={tr((!task || seriesEdit) && editor.repeatEvery ? 'Due date' : 'Due date')}
-              value={editor.dueDate} todayValue={data.today} required disabled={busy}
-              onChange={(dueDate) => setEditor((current) => ({ ...current, dueDate }))} />
-            </div>
             {(!task || seriesEdit) && supportsScheduling && editor.repeatEvery > 0 &&
               (data.sundayScheduling ? <label className="task-sunday-option">
-                <input type="checkbox" checked={editor.includeSundays}
+                <input type="checkbox" checked={editor.includeSundays} disabled={sugarCleaning}
                   onChange={(event) => setEditor({ ...editor, includeSundays: event.target.checked })} />
                 {tr('Include Sundays')}
               </label> : <p className="muted">{tr('Restart the backend and refresh to change Sunday scheduling.')}</p>)}
+            </div>
             </fieldset>
           </> : <>
-            {task.machinesCovered?.length > 0 && <div><strong>{tr('Oil all listed machines before completing this task')}</strong>
-              <ul>{task.machinesCovered.map(({ id, name }) => <li key={id}>{name}</li>)}</ul>
+            {hasOilingChecklist && <div className="task-machine-checklist">
+              <div className="task-machine-checklist-header">
+                <strong>{tr('Oil all listed machines before completing this task')}</strong>
+                <span className="task-machine-checklist-count">
+                  {editor.checkedMachineIds.length}/{task.machinesCovered.length} {tr('oiled')}
+                </span>
+                <button type="button" className="task-checklist-toggle"
+                  onClick={() => {
+                    const allChecked = editor.checkedMachineIds.length === task.machinesCovered.length;
+                    const nextChecked = allChecked ? [] : task.machinesCovered.map(({ id }) => id);
+                    setEditor((current) => ({
+                      ...current,
+                      checkedMachineIds: nextChecked,
+                      status: nextChecked.length === task.machinesCovered.length ? 'Done' : nextChecked.length > 0 ? 'In progress' : 'Pending',
+                    }));
+                    setFormError('');
+                  }}>
+                  {tr(editor.checkedMachineIds.length === task.machinesCovered.length ? 'Uncheck all' : 'Check all')}
+                </button>
+              </div>
+              <div className="task-machine-checklist-grid">
+                {task.machinesCovered.map(({ id, name }) => {
+                  const checked = editor.checkedMachineIds.includes(id);
+                  return <label key={id} className="task-machine-check-item" data-checked={checked}>
+                    <input type="checkbox" checked={checked}
+                      onChange={(event) => {
+                        const isChecked = event.target.checked;
+                        const nextChecked = isChecked
+                          ? [...new Set([...editor.checkedMachineIds, id])]
+                          : editor.checkedMachineIds.filter((itemId) => itemId !== id);
+                        setEditor((current) => ({
+                          ...current,
+                          checkedMachineIds: nextChecked,
+                          status: nextChecked.length === task.machinesCovered.length ? 'Done' : nextChecked.length > 0 ? 'In progress' : 'Pending',
+                        }));
+                        setFormError('');
+                      }} />
+                    <span title={name}>{name}</span>
+                  </label>;
+                })}
+              </div>
+              {editor.status === 'Done' && editor.checkedMachineIds.length < task.machinesCovered.length &&
+                <p className="muted task-machine-checklist-note">{tr('Check all listed machines before completing this task.')}</p>}
             </div>}
-            {managed(task) && <Dropdown label={tr('Status')} value={editor.status}
+            {cartridgeCompletion && <p>{tr('Confirm that you checked the white cartridge.')}</p>}
+            {managed(task) && !cartridgeCompletion && <Dropdown label={tr('Status')} value={editor.status}
               options={category(task) === 'General' ? generalStatusChoices.map((c) => ({ ...c, label: tr(c.label) })) : choices(data.statuses, tr)}
               disabled={busy} onChange={(status) => setEditor({ ...editor, status })} />}
             {category(task) !== 'General' && task.source !== 'Weekly oiling' &&
@@ -630,7 +786,7 @@ export default function Tasks({ api, Dialog, admin, roActions, onOpenRoReports }
                 setEditor((current) => ({ ...current, completionPhoto }));
                 setFormError('');
               }} />}
-            {!isOilingUpdate && <label>{lang === 'gu' ? 'ફોટો પુરાવો (વૈકલ્પિક)' : 'Photo proof (optional)'}
+            {!isOilingUpdate && !cartridgeCompletion && <label>{lang === 'gu' ? 'ફોટો પુરાવો (વૈકલ્પિક)' : 'Photo proof (optional)'}
               <input type="file" name="photo" accept="image/jpeg,image/png,image/webp" />
             </label>}
           </>}
@@ -640,8 +796,8 @@ export default function Tasks({ api, Dialog, admin, roActions, onOpenRoReports }
           <button type="button" disabled={busy} onClick={() => setEditor(null)}>{tr('Cancel')}</button>
           {editor.mode === 'delete' ?
             <IconActionButton action="delete" type="submit" label={tr(seriesEdit ? 'Entire repeating series' : 'Delete')} disabled={busy} aria-busy={busy} /> :
-            <button type="submit" className="primary" disabled={busy || (assignment && (!editor.assigneeId || !editor.dueDate || (editor.kind === 'Machine oiling' && !editor.machineId)))}>
-              {tr(busy ? 'Saving...' : editor.mode === 'stop' ? 'Stop repeat' : assignment ? (task ? 'Save changes' : 'Add task') : 'Save')}
+            <button type="submit" className="primary" disabled={busy || (assignment && (!editor.assigneeId || !editor.dueDate || (editor.kind === 'Machine oiling' && (!editor.machineId || (editor.machineId === allMachines && !seriesEdit && !editor.selectedMachineIds?.length)))))}>
+              {tr(busy ? 'Saving...' : editor.mode === 'stop' ? 'Stop repeat' : assignment ? (task ? 'Save changes' : 'Add task') : cartridgeCompletion ? 'Confirm check' : 'Save')}
             </button>}
         </footer>
       </form>

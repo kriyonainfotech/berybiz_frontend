@@ -156,7 +156,8 @@ export function salesInvoicePdf({
     }
   }
 
-  const columns = [
+  const showGst = bill.billType !== 'No GST';
+  const columns = showGst ? [
     { key: 'index', label: '#', width: 58, align: 'center' },
     { key: 'name', label: tr('Item'), width: 298, align: 'left' },
     { key: 'hsn', label: tr('HSN'), width: 100, align: 'center' },
@@ -165,10 +166,18 @@ export function salesInvoicePdf({
     { key: 'discount', label: tr('Disc.'), width: 104, align: 'right' },
     { key: 'gst', label: tr('GST'), width: 120, align: 'right' },
     { key: 'total', label: tr('Total'), width: 126, align: 'right' },
+  ] : [
+    { key: 'index', label: '#', width: 58, align: 'center' },
+    { key: 'name', label: tr('Item'), width: 418, align: 'left' },
+    { key: 'qty', label: tr('Quantity'), width: 156, align: 'right' },
+    { key: 'rate', label: tr('Rate'), width: 150, align: 'right' },
+    { key: 'discount', label: tr('Disc.'), width: 124, align: 'right' },
+    { key: 'total', label: tr('Total'), width: 156, align: 'right' },
   ];
 
   const isPaid = /paid/i.test(String(bill.payment ?? ''));
-  const invoiceTitle = (company?.invoiceTitle || tr('Sales invoice')).toUpperCase();
+  const billTypeTitle = bill.billType === 'GST' ? tr('GST Bill') : bill.billType === 'No GST' ? tr('Without GST Bill') : '';
+  const invoiceTitle = (billTypeTitle || company?.invoiceTitle || tr('Sales invoice')).toUpperCase();
   const pages = [];
   let rowOffset = 0;
 
@@ -288,7 +297,10 @@ export function salesInvoicePdf({
         ...(bill.outletName ? [[tr('Outlet'), bill.outletName]] : []),
         [tr('Payment'), [tr(bill.payment), bill.account?.name].filter(Boolean).join(' · ') || '—'],
         ...(bill.returnDays !== undefined ? [[tr('Returns'), `${bill.returnDays} ${tr('days')}`]] : []),
-        ...(bill.driver ? [[tr('Driver'), [bill.driver.name, bill.driver.vehicle].filter(Boolean).join(' · ')]] : []),
+        ...(bill.driver ? [[tr('Driver'), [bill.driver.name, bill.vehicleNo || bill.driver.vehicle].filter(Boolean).join(' · ')]]
+          : bill.vehicleNo ? [[tr('Vehicle number'), bill.vehicleNo]] : []),
+        ...(bill.ewayBillNumber ? [[tr('E-Way Bill'), bill.ewayBillNumber]] : []),
+        ...(bill.ewayValidTill ? [[tr('Valid till'), bill.ewayValidTill]] : []),
       ];
       let my = y + 70;
       for (const [label, value] of metaRows) {
@@ -337,11 +349,23 @@ export function salesInvoicePdf({
         if (col.key === 'index') {
           drawText(globalIndex, tx, y + 36, '19px sans-serif', '#596680', col.align);
         } else if (col.key === 'name') {
-          drawText(line.name, tx, y + 36, 'bold 20px sans-serif', '#19243c', col.align, col.width - 20);
+          const detail = [line.machine ? tr(line.machine) : '', line.bottleMl ? `${line.bottleMl} ml` : ''].filter(Boolean).join(' · ');
+          if (detail) {
+            drawText(line.name, tx, y + 27, 'bold 19px sans-serif', '#19243c', col.align, col.width - 20);
+            drawText(detail, tx, y + 48, '15px sans-serif', '#6a768e', col.align, col.width - 20);
+          } else {
+            drawText(line.name, tx, y + 36, 'bold 20px sans-serif', '#19243c', col.align, col.width - 20);
+          }
         } else if (col.key === 'hsn') {
           drawText(line.hsn || '—', tx, y + 36, '19px sans-serif', '#4f5d78', col.align, col.width - 16);
         } else if (col.key === 'qty') {
-          drawText(`${line.quantity} ${tr(line.unit)}`, tx, y + 36, '19px sans-serif', '#19243c', col.align, col.width - 16);
+          const qtyText = `${line.quantity} ${tr(line.unit)}`;
+          if (line.unit === 'Box' && line.bottles) {
+            drawText(qtyText, tx, y + 27, '19px sans-serif', '#19243c', col.align, col.width - 16);
+            drawText(`${line.bottles} ${tr('bottles')}`, tx, y + 48, '15px sans-serif', '#6a768e', col.align, col.width - 16);
+          } else {
+            drawText(qtyText, tx, y + 36, '19px sans-serif', '#19243c', col.align, col.width - 16);
+          }
         } else if (col.key === 'rate') {
           drawText(formatMoney(line.rate), tx, y + 36, '19px sans-serif', '#19243c', col.align, col.width - 16);
         } else if (col.key === 'discount') {
@@ -390,9 +414,9 @@ export function salesInvoicePdf({
 
       // Right totals card
       const rows = [
-        [tr('Before GST'), formatMoney(bill.taxable)],
+        ...(showGst ? [[tr('Before GST'), formatMoney(bill.taxable)]] : []),
         ...(bill.billDiscount > 0 ? [[tr('Bill discount'), '−' + formatMoney(bill.billDiscount)]] : [[tr('Bill discount'), formatMoney(0)]]),
-        [tr('GST'), formatMoney(bill.gst)],
+        ...(showGst ? [[tr('GST'), formatMoney(bill.gst)]] : []),
       ];
       const hasReturns = bill.returnedTotal > 0;
       const boxH = rows.length * 36 + 22 + 56 + (hasReturns ? 80 : 0);

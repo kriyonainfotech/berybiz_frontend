@@ -1,31 +1,26 @@
-import { Fragment, useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { Records, ServicePage, ServiceFields } from './ServicePage.jsx';
 import PageHeader from './PageHeader.jsx';
 import ExpiryCalendar from './ExpiryCalendar.jsx';
 import Dropdown from './Dropdown.jsx';
-import { CameraCapture } from './RoFilter.jsx';
 import MaterialActions, { IconActionButton } from './MaterialActions.jsx';
 import { readView, saveView } from '../viewStorage.js';
 import { apiUrl } from '../api.js';
 import { formatMaterialDate } from './materialDate.js';
-import { trStatic, useLanguage } from '../i18n/index.jsx';
+import { useLanguage } from '../i18n/index.jsx';
+import { readFile } from './readFile.js';
 
 const tabLabels = {
   Machines: 'Machines',
-  'Fault Reports': 'Fault reports',
   'Weekly Oiling': 'Weekly oiling',
-  Reminders: 'Reminders',
-  'Service History': 'Service history',
-  'Repair Expenses': 'Repair expenses',
+  Service: 'Service',
 };
 const tabs = Object.keys(tabLabels);
-const teamTabs = ['Weekly Oiling', 'Fault Reports', 'Machines', 'Service History'];
-const statuses = ['Open', 'In repair', 'Fixed'];
+const teamTabs = ['Weekly Oiling', 'Machines', 'Service'];
 const oilingFilters = ['All machines', 'Due today', 'Missed', 'Scheduled'];
 const oilingPageSize = 10;
 const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' });
 const timestamp = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' });
-const monthLabel = new Intl.DateTimeFormat('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' });
-const indiaDay = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Kolkata' });
 const date = (value) => value ? formatMaterialDate(value) : '—';
 const fields = [
   ['name', 'Machine name'], ['model', 'Model'], ['serial', 'Serial number'], ['supplier', 'Supplier'],
@@ -36,38 +31,10 @@ const fields = [
 const todayInIndia = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Kolkata' });
 
 const photoTypes = 'image/jpeg,image/png,image/webp';
-const empty = { machines: [], faults: [], tasks: [], completed: [], expiries: [], expenses: [] };
+const empty = { machines: [], tasks: [], completed: [], services: [], serviceDue: [] };
 
-function readFile(file) {
-  if (!file?.size) return Promise.resolve(undefined);
-  if (file.size > 2 * 1024 * 1024) return Promise.reject(new Error(trStatic('Choose a file up to 2 MB.')));
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result);
-    reader.onerror = () => reject(new Error(trStatic('The file could not be read.')));
-    reader.readAsDataURL(file);
-  });
-}
-
-function Records({ headings, rows, message, expandedRow, tableClass = '' }) {
-  if (!rows.length) return <p className="muted">{message}</p>;
-  return <div className="material-table-wrap"><table className={`material-table mobile-record-table ${tableClass}`}>
-    <thead><tr>{headings.map((heading) => <th scope="col" key={heading}>{heading}</th>)}</tr></thead>
-    <tbody>{rows.map(([id, ...cells]) => <Fragment key={id}>
-      <tr>{cells.map((cell, index) =>
-        <td key={headings[index]} data-label={headings[index]} data-empty={cell == null ? true : undefined}
-          className={index === 0 ? 'mobile-record-title' : undefined}>{cell ?? '—'}</td>
-      )}</tr>
-      {expandedRow?.id === id && <tr className="oiling-history-row">
-        <td colSpan={headings.length}>{expandedRow.content}</td>
-      </tr>}
-    </Fragment>)}</tbody>
-  </table></div>;
-}
-
-export default function Machinery({ api, Dialog, admin, actions, onOpenTasks, readOnly = false }) {
+export default function Machinery({ api, Dialog, admin, actions, onOpenTasks }) {
   const { tr, translateMessage } = useLanguage();
-  const statusOptions = statuses.map((status) => ({ value: status, label: tr(status) }));
   const oilingFilterOptions = oilingFilters.map((label) => ({ label: tr(label), value: label }));
   const [data, setData] = useState(null);
   const visibleTabs = admin ? tabs : teamTabs;
@@ -75,12 +42,11 @@ export default function Machinery({ api, Dialog, admin, actions, onOpenTasks, re
   const [savedTab, setTab] = useState(() => readView(tabKey, visibleTabs, visibleTabs[0]));
   const tab = visibleTabs.includes(savedTab) ? savedTab : visibleTabs[0];
   const [machineId, setMachineId] = useState('');
-  const [repairMachineId, setRepairMachineId] = useState('');
+  const [serviceDateFilter, setServiceDateFilter] = useState('');
   const [expandedOilingId, setExpandedOilingId] = useState('');
-  const [historyDate, setHistoryDate] = useState('');
-  const [historyMonth, setHistoryMonth] = useState('');
   const [editor, setEditor] = useState(null);
   const [machineDates, setMachineDates] = useState({});
+  const [serviceDates, setServiceDates] = useState({ serviceDate: '', nextServiceDate: '' });
   const [oilingQuery, setOilingQuery] = useState('');
   const [machineQuery, setMachineQuery] = useState('');
   const [expandedMachineDetailsId, setExpandedMachineDetailsId] = useState(null);
@@ -103,7 +69,7 @@ export default function Machinery({ api, Dialog, admin, actions, onOpenTasks, re
     return () => clearInterval(timer);
   }, [load]);
 
-  const { machines, faults, tasks, completed, expiries, expenses, canOil, paymentAccounts = [] } = data ?? empty;
+  const { machines, tasks, completed, services = [], canOil } = data ?? empty;
   const activeMachines = machines.filter((machine) => !machine.archived);
   const machineSearch = machineQuery.trim().toLowerCase();
   const listedMachines = activeMachines.filter((machine) => [machine.name, machine.model, machine.serial, machine.supplier]
@@ -112,16 +78,8 @@ export default function Machinery({ api, Dialog, admin, actions, onOpenTasks, re
   const historyOptions = [...machineOptions, ...machines.filter((machine) => machine.archived).map((machine) => ({
     value: machine._id, label: machine.name + ' · ' + machine.serial + ' ' + tr('(Deleted)'),
   }))];
-  const repairTotals = new Map();
-  for (const expense of expenses) {
-    repairTotals.set(expense.machineId, (repairTotals.get(expense.machineId) ?? 0) + Math.round(expense.repairCost * 100));
-  }
-  const repairOptions = historyOptions.filter((option) => repairTotals.has(option.value));
-  const repairSelection = repairOptions.some((option) => option.value === repairMachineId) ? repairMachineId : '';
-  const visibleExpenses = repairSelection ? expenses.filter((expense) => expense.machineId === repairSelection) : expenses;
   const machineName = (id) => machines.find((machine) => machine._id === id)?.name ?? tr('Machine');
   const canCreate = admin || actions.includes('create');
-  const canReportFault = !readOnly && (admin || actions.includes('view'));
   const canEdit = admin || actions.includes('edit');
   const canDelete = admin || actions.includes('delete');
   const tasksByMachine = new Map();
@@ -165,24 +123,51 @@ export default function Machinery({ api, Dialog, admin, actions, onOpenTasks, re
       ]),
     ));
     if (type === 'schedule') setScheduleDate(record.oilingStart ?? record.addedOn);
-    setEditor({ type, record, selection: type === 'repair' ? record.status : type === 'schedule' ? record._id : '',
-      paymentAccountId: record.repairPayment?.accountId ?? '' });
+    if (type === 'completeService') {
+      setServiceDates({ serviceDate: todayInIndia(), nextServiceDate: '' });
+      setEditor({ type: 'service', record: { vendor: record.vendor ?? '' }, completes: record, selection: record.machineId });
+      return;
+    }
+    if (type === 'service') setServiceDates({
+      serviceDate: record.serviceDate ?? todayInIndia(),
+      nextServiceDate: record.nextServiceDate ?? '',
+    });
+    const defaultServiceMachine = record.machineId ?? (machineId && machineId !== 'all' && activeMachines.some((m) => m._id === machineId) ? machineId : '');
+    setEditor({
+      type, record, completes: null,
+      selection: type === 'schedule' ? record._id : type === 'service' ? defaultServiceMachine : '',
+    });
   };
   const selectMachine = (id) => {
     setMachineId(id);
-    saveView('machinery-history-machine', id);
+    saveView('machinery-service-machine', id);
   };
   const changeTab = (name) => {
     setTab(name);
     saveView(tabKey, name);
     setNotice('');
   };
-  const history = (id) => {
+  const openServiceForMachine = (id) => {
     selectMachine(id);
-    setHistoryDate('');
-    setHistoryMonth('');
-    changeTab('Service History');
+    setServiceDateFilter('');
+    changeTab('Service');
   };
+
+  async function toggleNextServiceDone(entry, done) {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      await api('machinery/services/' + encodeURIComponent(entry._id) + '/next-done', 'PATCH', { done });
+      setNotice(done ? 'Next service marked done.' : 'Next service marked pending.');
+      await load();
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function save(event) {
     event.preventDefault();
@@ -199,27 +184,39 @@ export default function Machinery({ api, Dialog, admin, actions, onOpenTasks, re
         payload.price = Number(values.get('price'));
         payload.invoice = await readFile(values.get('file'));
         await api('machinery/machines' + (record._id ? '/' + encodeURIComponent(record._id) : ''), record._id ? 'PUT' : 'POST', payload);
+      } else if (type === 'service') {
+        if (!selection) throw new Error('Select a machine.');
+        if (!serviceDates.serviceDate) throw new Error('Select a valid service date.');
+        const description = String(values.get('description') ?? '').trim();
+        if (!description) throw new Error('Enter what service was done.');
+        if (serviceDates.nextServiceDate && serviceDates.nextServiceDate < serviceDates.serviceDate) {
+          throw new Error('Next service date must be on or after the service date.');
+        }
+        const costRaw = values.get('cost');
+        await api('machinery/services' + (record._id ? '/' + encodeURIComponent(record._id) : ''), record._id ? 'PUT' : 'POST', {
+          machineId: selection,
+          serviceDate: serviceDates.serviceDate,
+          nextServiceDate: serviceDates.nextServiceDate || '',
+          description,
+          vendor: values.get('vendor'),
+          cost: costRaw === '' || costRaw == null ? 0 : Number(costRaw),
+          ...(editor.completes?._id && { completesServiceId: editor.completes._id }),
+        });
+      } else if (type === 'deleteService') {
+        await api('machinery/services/' + encodeURIComponent(record._id), 'DELETE');
       } else if (type === 'delete') {
         await api('machinery/machines/' + encodeURIComponent(record._id), 'DELETE');
-      } else if (type === 'deleteFault') {
-        await api('machinery/faults/' + encodeURIComponent(record._id), 'DELETE', { revision: record.revision ?? 0 });
-      } else if (type === 'fault') {
-        if (!selection) throw new Error('Select a machine.');
-        await api('machinery/faults', 'POST', {
-          machineId: selection, problem: values.get('problem'), photo: admin ? await readFile(values.get('file')) : editor.photo,
-        });
-      } else if (type === 'repair') {
-        await api('machinery/faults/' + encodeURIComponent(record._id), 'PUT', {
-          status: selection, repairCost: Number(values.get('repairCost')), revision: record.revision ?? 0,
-          paymentAccountId: editor.paymentAccountId, problem: values.get('problem'),
-        });
       } else if (type === 'schedule') {
         await api('machinery/machines/' + encodeURIComponent(selection) + '/oiling-start', 'PUT', { oilingStart: scheduleDate });
       } else {
         await api('machinery/oiling', 'POST', { machineId: record.machineId, dueDate: record.dueDate, photo: await readFile(values.get('file')) });
       }
       setEditor(null);
-      const notices = { delete: 'Machine deleted.', deleteFault: 'Fault report deleted.', schedule: 'Oiling schedule updated.', oil: 'Oiling marked complete.' };
+      const notices = {
+        delete: 'Machine deleted.', deleteService: 'Service record deleted.',
+        service: editor.completes ? 'Service logged and due task marked done.' : (record._id ? 'Service record updated.' : 'Service record added.'),
+        schedule: 'Oiling schedule updated.', oil: 'Oiling marked complete.',
+      };
       setNotice(notices[type] ?? 'Saved.');
       try {
         await load();
@@ -233,27 +230,8 @@ export default function Machinery({ api, Dialog, admin, actions, onOpenTasks, re
     }
   }
 
-  const selected = machineId || readView('machinery-history-machine', ['all', ...historyOptions.map((option) => option.value)], 'all');
-  const service = [
-    ...faults.flatMap((fault) => fault.history.map((entry, index) => ({
-      id: fault._id + ':' + index, at: entry.at, type: tr(index ? 'Fault update' : 'Fault reported'), by: entry.by,
-      machineId: fault.machineId,
-      details: (entry.problem ?? fault.originalProblem ?? fault.problem) + ' · ' + tr(entry.status) + (entry.repairCost ? ' · ' + money(entry.repairCost) : ''),
-      file: fault.hasPhoto && attachment('fault', fault._id, tr('Fault photo')),
-    }))),
-    ...completed.map((task) => ({
-      id: task._id + ':' + task.machineId, at: task.completedAt, type: tr('Weekly oiling'), by: task.completedBy,
-      machineId: task.machineId,
-      details: tr('Due {date}', { date: date(task.dueDate) }) + (task.late ? ' · ' + tr('Completed late') : ''),
-      file: attachment('oiling', task._id, tr('Completion photo')),
-    })),
-  ].map((entry) => ({ ...entry, day: indiaDay.format(new Date(entry.at)) }))
-    .sort((a, b) => b.at.localeCompare(a.at));
-  const historyMonths = [...new Set([today.slice(0, 7), ...service.map((entry) => entry.day.slice(0, 7))])].sort().reverse();
-  const filteredHistory = service.filter((entry) =>
-    (selected === 'all' || entry.machineId === selected) &&
-    (!historyDate || entry.day === historyDate) &&
-    (!historyMonth || entry.day.startsWith(historyMonth + '-')));
+  const selected = machineId || readView('machinery-service-machine', ['all', ...historyOptions.map((option) => option.value)], 'all');
+  const activeIds = new Set(activeMachines.map((machine) => machine._id));
 
   const openOilingTasks = onOpenTasks && <button className="primary" type="button" onClick={onOpenTasks}>{tr('Open oiling tasks')}</button>;
   const editOilingSchedule = canEdit && activeMachines.length > 0 &&
@@ -274,13 +252,14 @@ export default function Machinery({ api, Dialog, admin, actions, onOpenTasks, re
   }
 
   const [deleteMachineBefore, deleteMachineAfter] = tr('Delete {name} from the machine list and stop its oiling schedule? Its service history will stay available.', { name: '\0' }).split('\0');
-  const [deleteFaultBefore, deleteFaultAfter] = tr('Delete the fault report for {name}?', { name: '\0' }).split('\0');
+  const [deleteServiceBefore, deleteServiceAfter] = tr('Delete the service record for {name}?', { name: '\0' }).split('\0');
   const [firstOilingBefore, firstOilingAfter] = tr('First oiling due on {date}, then every 7 days.', { date: '\0' }).split('\0');
 
   return <div className="machinery-page">
     <PageHeader title={tr(admin ? 'Machinery Management' : 'Machinery')}>
       {data && canCreate && tab === 'Machines' && <button className="primary" onClick={() => open('machine')}><span aria-hidden="true">+ </span>{tr('Add machine')}</button>}
-      {data && canReportFault && (tab === 'Fault Reports' || !admin) && <button className="primary" disabled={!activeMachines.length} onClick={() => open('fault')}>{tr('Report fault')}</button>}
+      {data && admin && tab === 'Service' && activeMachines.length > 0 &&
+        <button className="primary" onClick={() => open('service')}><span aria-hidden="true">+ </span>{tr('Add service')}</button>}
     </PageHeader>
     {error && <p className="error" role="alert">{translateMessage(error)}</p>}
     {notice && <p role="status">{tr(notice)}</p>}
@@ -293,8 +272,8 @@ export default function Machinery({ api, Dialog, admin, actions, onOpenTasks, re
         }}>
           <span>{tr('Oiling due today')}</span><strong>{tasks.filter((task) => !task.missed).length}</strong>
         </button>
-        <button type="button" className="card team-operation-card" onClick={() => changeTab('Fault Reports')}>
-          <span>{tr('Unresolved faults')}</span><strong>{faults.filter((fault) => fault.status !== 'Fixed').length}</strong>
+        <button type="button" className="card team-operation-card" onClick={() => changeTab('Service')}>
+          <span>{tr('Next services due')}</span><strong>{services.filter((s) => !s.nextServiceDone && s.nextServiceDate && s.nextServiceDate <= today && activeIds.has(s.machineId)).length}</strong>
         </button>
         <button type="button" className="card team-operation-card" onClick={() => changeTab('Machines')}>
           <span>{tr('Active machines')}</span><strong>{activeMachines.length}</strong>
@@ -304,7 +283,7 @@ export default function Machinery({ api, Dialog, admin, actions, onOpenTasks, re
         {visibleTabs.map((name) => <button type="button" key={name} aria-pressed={name === tab}
           className={name === tab ? 'primary' : ''} onClick={() => changeTab(name)}>{tr(tabLabels[name])}</button>)}
       </nav>
-      <section className={tab === 'Machines' ? 'card production-directory machine-directory' : 'card'} aria-label={tr(tabLabels[tab])}>
+      <section className={tab === 'Machines' ? 'card production-directory machine-directory' : tab === 'Service' ? 'machine-service-layout-wrap' : 'card'} aria-label={tr(tabLabels[tab])}>
         {tab === 'Machines' && <>
           <div className="production-directory-heading machine-directory-toolbar">
             <h2>{machineSearch ? tr('{shown} of {total} machines', { shown: listedMachines.length, total: activeMachines.length })
@@ -321,7 +300,7 @@ export default function Machinery({ api, Dialog, admin, actions, onOpenTasks, re
               {machine.guaranteeEnd && <div>{tr('Guarantee {date}', { date: date(machine.guaranteeEnd) })}</div>}
             </> : null,
             machine.hasInvoice ? attachment('invoice', machine._id, tr('View invoice')) : null,
-            <MaterialActions label={machine.name} onHistory={() => history(machine._id)}
+            <MaterialActions label={machine.name} viewTitle={tr('Service')} onHistory={() => openServiceForMachine(machine._id)}
               onEdit={canEdit ? () => open('machine', machine) : undefined}
               onDelete={canDelete ? () => open('delete', machine) : undefined} />,
           ])} message={tr(activeMachines.length ? 'No machines match your search.' : 'No machines have been added.')} /> :
@@ -329,20 +308,11 @@ export default function Machinery({ api, Dialog, admin, actions, onOpenTasks, re
               rows={listedMachines.map((machine) => [machine._id,
                 machineTitle(machine),
                 date(machine.oilingStart ?? machine.addedOn),
-                <MaterialActions label={machine.name} onHistory={() => history(machine._id)}
+                <MaterialActions label={machine.name} onHistory={() => openServiceForMachine(machine._id)}
                   onEdit={canEdit ? () => open('machine', machine) : undefined}
                   onDelete={canDelete ? () => open('delete', machine) : undefined} />,
               ])} message={tr(activeMachines.length ? 'No machines match your search.' : 'No machines have been added.')} />}
         </>}
-        {tab === 'Fault Reports' && <Records headings={[tr('Machine and problem'), tr('Reported by'), tr('Status'), ...(admin ? [tr('Repair cost')] : []), tr('Photo'), tr('Actions')]}
-          rows={faults.map((fault) => [fault._id,
-            <><strong>{machineName(fault.machineId)}</strong><div style={{ overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' }}>{fault.problem}</div></>,
-            <>{fault.reportedBy}<small className="flavour-row-meta">{timestamp.format(new Date(fault.reportedAt))}</small></>,
-            tr(fault.status), ...(admin ? [money(fault.repairCost)] : []), fault.hasPhoto ? attachment('fault', fault._id, tr('View photo')) : '—',
-            <MaterialActions label={machineName(fault.machineId) + ' ' + tr('fault')}
-              onEdit={canEdit ? () => open('repair', fault) : undefined}
-              onDelete={canDelete && !fault.repairPayment ? () => open('deleteFault', fault) : undefined} />,
-          ])} message={tr('No faults have been reported.')} />}
         {tab === 'Weekly Oiling' && <>
           <div className={admin ? undefined : 'team-oiling-toolbar'}>
           <div className="production-actions weekly-oiling-actions">
@@ -404,73 +374,34 @@ export default function Machinery({ api, Dialog, admin, actions, onOpenTasks, re
             </div>
           </nav>}
         </>}
-        {tab === 'Reminders' && <>
-          <section className="machine-reminder-group">
-          <h2>{tr('Warranty and guarantee')}</h2>
-          <Records tableClass="machine-detail-table" headings={[tr('Machine'), tr('Coverage'), tr('End date'), tr('Status')]}
-            rows={expiries.map((item) => [item.machineId + item.type, machineName(item.machineId), tr(item.type),
-              date(item.date), tr(item.expired ? 'Expired' : 'Expires within 30 days'),
-            ])} message={tr('No coverage has expired or is due to expire within 30 days.')} />
-          </section>
-          {admin && <section className="machine-reminder-group"><h2>{tr('Missed oiling')}</h2>
-            <Records tableClass="machine-detail-table missed-oiling-table" headings={[tr('Machine'), tr('Due date')]}
-            rows={[
-              ...tasks.filter((task) => task.missed).map((task) => [task.id, machineName(task.machineId), date(task.dueDate)]),
-              ...(data.assignedOverdue ?? []).map((task) => [task._id, task.machinesCovered?.length
-                ? task.title : machineName(task.machineId), date(task.dueDate)]),
-            ]}
-            message={tr('No outstanding missed oiling tasks.')} /></section>}
-        </>}
-        {tab === 'Service History' && <>
-          <div className="oiling-toolbar service-history-toolbar">
-            <Dropdown label={tr('Machine')} value={selected} options={[{ value: 'all', label: tr('All machines') }, ...historyOptions]} onChange={selectMachine} />
-            <ExpiryCalendar label={tr('Activity date')} value={historyDate} todayValue={today} max={today}
-              onChange={(value) => { setHistoryDate(value); if (value) setHistoryMonth(''); }} />
-            <Dropdown ariaLabel={tr('Month')} value={historyMonth} onChange={(value) => { setHistoryMonth(value); if (value) setHistoryDate(''); }}
-              options={[{ value: '', label: tr('All months') }, ...historyMonths.map((month) => ({
-                value: month, label: monthLabel.format(new Date(month + '-01T00:00:00Z')),
-              }))]} />
-            {(selected !== 'all' || historyDate || historyMonth) && <button type="button" className="oiling-clear-date"
-              onClick={() => { selectMachine('all'); setHistoryDate(''); setHistoryMonth(''); }}>{tr('Clear filters')}</button>}
-          </div>
-          <Records tableClass={'machine-detail-table service-history-table' + (admin ? '' : ' team-service-history-table')}
-            headings={[tr('Date'), tr('Machine'), tr('Activity'), tr('By'), tr('Details'), tr('Attachment')]}
-            rows={filteredHistory.map((entry) => [entry.id, timestamp.format(new Date(entry.at)), machineName(entry.machineId),
-              entry.type, entry.by, entry.details, entry.file || null])}
-            message={tr(service.length ? 'No service activity matches your filters.' : 'No service activity recorded.')} />
-        </>}
-        {tab === 'Repair Expenses' && <>
-          <div className="machine-directory-toolbar repair-expenses-summary">
-            <h2>{tr('Repair costs by machine')}</h2>
-            <strong>{tr('Total')} {money([...repairTotals.values()].reduce((total, cost) => total + cost, 0) / 100)}</strong>
-          </div>
-          <Records tableClass="machine-detail-table repair-totals-table" headings={[tr('Machine'), tr('Repair cost'), tr('Actions')]}
-            rows={repairOptions.map((option) => [option.value, option.label, money((repairTotals.get(option.value) ?? 0) / 100),
-              <MaterialActions label={option.label} viewTitle={tr('View repair records')} onView={() => setRepairMachineId(option.value)} />,
-            ])} message={tr('No repair expenses have been recorded.')} />
-          {repairOptions.length > 0 && <>
-            <div className="oiling-toolbar">
-              <Dropdown label={tr('Repair records')} value={repairSelection}
-                options={[{ value: '', label: tr('All machines') }, ...repairOptions]} onChange={setRepairMachineId} />
-            </div>
-            <Records tableClass="machine-detail-table repair-records-table" headings={[tr('Machine'), tr('Fault'), tr('Expense date'), tr('Cost'), tr('Payment account')]}
-            rows={visibleExpenses.map((fault) => [fault._id, machineName(fault.machineId), fault.problem, date(fault.expenseDate), money(fault.repairCost),
-              fault.repairPayment ? fault.repairPayment.accountName + ' · ' + date(fault.repairPayment.day) : tr('Unpaid')])}
-            message={tr(repairSelection ? 'No repair expenses recorded for this machine.' : 'No repair expenses have been recorded.')} />
-          </>}
-        </>}
+        {tab === 'Service' && <ServicePage services={services} today={today} options={historyOptions}
+          activeIds={activeIds} subjectName={machineName} selected={selected} onSelect={selectMachine}
+          serviceDateFilter={serviceDateFilter} setServiceDateFilter={setServiceDateFilter}
+          busy={busy} showActions={admin} onEdit={canEdit ? (entry) => open('service', entry) : undefined}
+          onDelete={canDelete ? (entry) => open('deleteService', entry) : undefined}
+          onComplete={canEdit ? (entry) => open('completeService', entry) : undefined}
+          onReopen={(entry) => toggleNextServiceDone(entry, false)} />}
       </section>
     </>}
-    {editor && <Dialog title={tr({ machine: editor.record._id ? 'Edit machine' : 'Add machine', fault: 'Report fault',
-      repair: 'Edit fault report', oil: 'Complete weekly oiling', schedule: 'Edit oiling schedule',
-      delete: 'Delete machine?', deleteFault: 'Delete fault report?' }[editor.type])}
+    {editor && <Dialog title={tr({
+      machine: editor.record._id ? 'Edit machine' : 'Add machine',
+      service: editor.completes ? 'Complete & log service' : (editor.record._id ? 'Edit service' : 'Add service'),
+      oil: 'Complete weekly oiling',
+      schedule: 'Edit oiling schedule',
+      delete: 'Delete machine?',
+      deleteService: 'Delete service record?',
+    }[editor.type])}
       busy={busy} onDismiss={() => setEditor(null)} className="team-member-dialog production-dialog machinery-dialog">
       <form onSubmit={save}>
         <div className="dialog-body production-form">
           {editor.type === 'delete' && <p>
             {deleteMachineBefore}<strong>{editor.record.name}</strong>{deleteMachineAfter}
           </p>}
-          {editor.type === 'deleteFault' && <p>{deleteFaultBefore}<strong>{machineName(editor.record.machineId)}</strong>{deleteFaultAfter}</p>}
+          {editor.type === 'deleteService' && <p>{deleteServiceBefore}<strong>{machineName(editor.record.machineId)}</strong>{deleteServiceAfter}</p>}
+          {editor.type === 'service' && <ServiceFields record={editor.record} completes={editor.completes}
+            selection={editor.selection} onSelect={(selection) => setEditor((current) => ({ ...current, selection }))}
+            options={machineOptions} subjectName={machineName} today={todayInIndia()}
+            serviceDates={serviceDates} setServiceDates={setServiceDates} busy={busy} />}
           {editor.type === 'machine' && <div className="machinery-fields">
             {fields.filter(([key]) => key !== 'oilingStart').map(([key, label, type]) => type === 'date'
               ? <ExpiryCalendar key={key} label={tr(label)}
@@ -480,31 +411,6 @@ export default function Machinery({ api, Dialog, admin, actions, onOpenTasks, re
             <label>{tr('Purchase price')}<input type="number" name="price" min="0" max="1000000000" step="0.01" required defaultValue={editor.record.price} /></label>
             <label className="machinery-invoice">{tr(editor.record.hasInvoice ? 'Replace invoice' : 'Invoice')}<input name="file" type="file" accept={photoTypes + ',application/pdf'} /></label>
           </div>}
-          {editor.type === 'fault' && <>
-            <Dropdown label={tr('Machine')} placeholder={tr('Select a machine')} value={editor.selection} options={machineOptions}
-              disabled={busy} onChange={(selection) => setEditor((current) => ({ ...current, selection }))} />
-            <label>{tr('Problem')}<textarea name="problem" rows={4} required maxLength={2000} /></label>
-            {admin ? <label>{tr('Photo')}<input type="file" name="file" accept={photoTypes} /></label> :
-              <CameraCapture photo={editor.photo} disabled={busy} label={tr('Live photo (optional)')}
-                openLabel={tr('Take photo')} previewAlt={tr('Captured machine fault')}
-                onPhoto={(photo) => setEditor((current) => ({ ...current, photo }))} />}
-          </>}
-          {editor.type === 'repair' && <>
-            <label>{tr('Problem')}<textarea name="problem" rows={3} maxLength={2000} required defaultValue={editor.record.problem} /></label>
-            <Dropdown label={tr('Status')} value={editor.selection} options={statusOptions}
-              disabled={busy} onChange={(selection) => setEditor((current) => ({ ...current, selection }))} />
-            <label>{tr('Repair cost')}<input type="number" name="repairCost" min="0" max="1000000000" step="0.01" required defaultValue={editor.record.repairCost} /></label>
-            <Dropdown label={tr('Repair payment account')} value={editor.paymentAccountId} disabled={busy}
-              options={[
-                ...(editor.record.repairPayment ? [] : [{ value: '', label: tr('Unpaid') }]),
-                ...paymentAccounts.map(({ id, name }) => ({ value: id, label: name })),
-                ...(editor.record.repairPayment && !paymentAccounts.some(({ id }) => id === editor.record.repairPayment.accountId)
-                  ? [{ value: editor.record.repairPayment.accountId, label: editor.record.repairPayment.accountName + ' ' + tr('(Deleted)') }] : []),
-              ]} onChange={(paymentAccountId) => setEditor((current) => ({ ...current, paymentAccountId }))} />
-            <p className="muted">{tr(paymentAccounts.length || editor.record.repairPayment
-              ? 'Select the account used to pay the repair. The cost will appear under Accounts → Expense → Repairs.'
-              : 'Add an account in Accounts before posting a repair payment.')}</p>
-          </>}
           {editor.type === 'oil' && <>
             <p>{machineName(editor.record.machineId)} · {tr('Due {date}', { date: date(editor.record.dueDate) })}</p>
             <label>{tr('Completion photo')}<input type="file" name="file" accept={photoTypes} required /></label>
@@ -518,10 +424,18 @@ export default function Machinery({ api, Dialog, admin, actions, onOpenTasks, re
           {formError && <p className="error" role="alert">{translateMessage(formError)}</p>}
         </div>
         <footer className="dialog-footer actions">
-          <button type="button" autoFocus={['delete', 'deleteFault'].includes(editor.type)} disabled={busy} onClick={() => setEditor(null)}>{tr('Cancel')}</button>
-          {['delete', 'deleteFault'].includes(editor.type)
-            ? <IconActionButton action="delete" type="submit" label={tr(editor.type === 'deleteFault' ? 'Delete fault report' : 'Delete machine')} disabled={busy} aria-busy={busy} />
-            : <button type="submit" className="primary" disabled={busy}>{busy ? tr('Saving…') : tr('Save')}</button>}
+          <button type="button" autoFocus={['delete', 'deleteService'].includes(editor.type)} disabled={busy} onClick={() => setEditor(null)}>{tr('Cancel')}</button>
+          {editor.type === 'service' && editor.completes && <button type="button" disabled={busy}
+            onClick={async () => {
+              const target = editor.completes;
+              setEditor(null);
+              await toggleNextServiceDone(target, true);
+            }}>{tr('Mark done only')}</button>}
+          {['delete', 'deleteService'].includes(editor.type)
+            ? <IconActionButton action="delete" type="submit" label={tr(editor.type === 'deleteService' ? 'Delete service record' : 'Delete machine')} disabled={busy} aria-busy={busy} />
+            : <button type="submit" className="primary" disabled={busy}>
+                {busy ? tr('Saving…') : tr(editor.type === 'service' && editor.completes ? 'Save & mark done' : 'Save')}
+              </button>}
         </footer>
       </form>
     </Dialog>}

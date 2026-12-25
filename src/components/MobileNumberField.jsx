@@ -1,16 +1,16 @@
 import { useState } from 'react';
 import { useLanguage } from '../i18n/index.jsx';
 
-export default function MobileNumberField({ value, onChange }) {
+export default function MobileNumberField({ value, onChange, required = true }) {
   const { tr } = useLanguage();
   const [touched, setTouched] = useState(false);
   const [tooLong, setTooLong] = useState(false);
   const number = (value ?? '').replace(/[\s().-]/g, '');
-  const valid = /^(?:0|\+91)?[6-9]\d{9}$/.test(number);
+  const valid = (!required && !number) || /^(?:0|\+91)?[6-9]\d{9}$/.test(number);
   const error = touched && !valid;
   return <label className="purchase-mobile">{tr('Mobile number')}
-    <input required type="tel" inputMode="tel" autoComplete="off"
-      pattern="(?:0|[+]91)?[6-9][0-9]{9}" aria-invalid={error || undefined}
+    <input required={required} type="tel" inputMode="tel" autoComplete="off"
+      pattern={required || number ? '(?:0|[+]91)?[6-9][0-9]{9}' : undefined} aria-invalid={error || undefined}
       title={tr('Enter a valid 10-digit Indian mobile number. 0 or +91 prefixes are accepted.')}
       value={number} onBlur={() => setTouched(Boolean(number))}
       onInvalid={() => setTouched(true)}

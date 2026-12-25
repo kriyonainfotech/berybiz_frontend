@@ -16,7 +16,151 @@ const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: '
 const money = (paise) => currency.format(paise / 100);
 const date = (value) => dateFormat.format(new Date(value));
 const newLine = () => ({ key: crypto.randomUUID(), flavourId: '', unit: 'Bottle', quantity: '' });
+const newBillLine = () => ({
+  key: crypto.randomUUID(), flavourId: '', boxes: '', boxRate: '', boxTotal: '',
+  loose: '', bottleRate: '', bottleTotal: '', discount: '', lineTotal: '',
+  hsn: '', gstRate: '', taxMode: 'GST extra', rateHint: '',
+});
+const outletBillTypes = { GST: 'GST Bill', 'No GST': 'Without GST Bill' };
+const outletPaise = (value) => Math.round(Number(value) * 100);
+const outletQty = (value) => (value === '' || value === null || value === undefined ? 0 : Number(value));
+const outletRatio = (amount, num, den) =>
+  Number((BigInt(amount) * BigInt(num) + BigInt(Math.floor(den / 2))) / BigInt(den));
+const outletFmtNum = (paiseVal) => {
+  if (!Number.isFinite(paiseVal) || paiseVal <= 0) return '';
+  const r = paiseVal / 100;
+  return Number.isInteger(r) ? String(r) : r.toFixed(2);
+};
+const outletLineGross = (line) => {
+  const b = outletQty(line.boxes), br = outletPaise(line.boxRate);
+  const l = outletQty(line.loose), lr = outletPaise(line.bottleRate);
+  return (b > 0 && br > 0 ? b * br : 0) + (l > 0 && lr > 0 ? l * lr : 0);
+};
+const outletSyncTotal = (line) => {
+  const gross = outletLineGross(line);
+  const disc = outletPaise(line.discount) > 0 ? outletPaise(line.discount) : 0;
+  return { ...line, lineTotal: gross > 0 ? outletFmtNum(Math.max(0, gross - disc)) : '' };
+};
+function outletUpdateUnit(line, prefix, field, value) {
+  const qk = prefix === 'box' ? 'boxes' : 'loose';
+  const rk = prefix === 'box' ? 'boxRate' : 'bottleRate';
+  const tk = prefix === 'box' ? 'boxTotal' : 'bottleTotal';
+  const next = { ...line, [field]: value };
+  const q = outletQty(next[qk]), r = outletPaise(next[rk]), t = outletPaise(next[tk]);
+  if (field === qk) {
+    if (q > 0 && r > 0) next[tk] = outletFmtNum(q * r);
+    else if (q > 0 && t > 0) next[rk] = outletFmtNum(Math.round(t / q));
+    else if (q <= 0) next[tk] = '';
+  } else if (field === rk) {
+    next[tk] = q > 0 && r > 0 ? outletFmtNum(q * r) : '';
+  } else if (field === tk) {
+    if (value === '') next[rk] = '';
+    else if (q > 0 && t > 0) next[rk] = outletFmtNum(Math.round(t / q));
+  }
+  return outletSyncTotal(next);
+}
+function outletUpdateLineTotal(line, value) {
+  const next = { ...line, lineTotal: value };
+  if (value === '') return { ...next, discount: '' };
+  const target = outletPaise(value);
+  const gross = outletLineGross(next);
+  if (gross <= 0 || !Number.isFinite(target) || target <= 0) return next;
+  if (target <= gross) return { ...next, discount: target === gross ? '' : outletFmtNum(gross - target) };
+  const boxes = outletQty(next.boxes), loose = outletQty(next.loose);
+  const hasBox = boxes > 0 && outletPaise(next.boxRate) > 0;
+  const hasLoose = loose > 0 && outletPaise(next.bottleRate) > 0;
+  next.discount = '';
+  if (hasBox && !hasLoose) {
+    const r = Math.round(target / boxes);
+    next.boxRate = outletFmtNum(r);
+    next.boxTotal = outletFmtNum(boxes * r);
+  } else if (hasLoose && !hasBox) {
+    const r = Math.round(target / loose);
+    next.bottleRate = outletFmtNum(r);
+    next.bottleTotal = outletFmtNum(loose * r);
+  } else if (hasBox && hasLoose) {
+    const bg = boxes * outletPaise(next.boxRate);
+    const nbg = outletRatio(target, bg, gross);
+    const nbr = Math.round(nbg / boxes);
+    const rem = Math.max(loose, target - boxes * nbr);
+    const nlr = Math.round(rem / loose);
+    next.boxRate = outletFmtNum(nbr); next.boxTotal = outletFmtNum(boxes * nbr);
+    next.bottleRate = outletFmtNum(nlr); next.bottleTotal = outletFmtNum(loose * nlr);
+  }
+  return next;
+}
+function outletExpandLine(line, billType) {
+  const boxes = outletQty(line.boxes), loose = outletQty(line.loose);
+  const boxRate = outletPaise(line.boxRate), bottleRate = outletPaise(line.bottleRate);
+  const discount = outletPaise(line.discount);
+  const hasBox = boxes > 0, hasLoose = loose > 0;
+  if (!Number.isInteger(boxes) || boxes < 0 || boxes > 100000 ||
+      !Number.isInteger(loose) || loose < 0 || loose > 100000 ||
+      (!hasBox && !hasLoose) || !Number.isSafeInteger(discount) || discount < 0) return null;
+  if (hasBox && (!Number.isSafeInteger(boxRate) || boxRate <= 0)) return null;
+  if (hasLoose && (!Number.isSafeInteger(bottleRate) || bottleRate <= 0)) return null;
+  const bg = hasBox ? boxes * boxRate : 0, lg = hasLoose ? loose * bottleRate : 0, tg = bg + lg;
+  if (discount >= tg) return null;
+  let bd = 0, ld = 0;
+  if (hasBox && hasLoose) {
+    bd = outletRatio(discount, bg, tg);
+    if (bd >= bg) bd = bg - 1;
+    if (discount - bd >= lg) bd = discount - (lg - 1);
+    ld = discount - bd;
+  } else if (hasBox) bd = discount; else ld = discount;
+  const tax = billType === 'No GST'
+    ? { hsn: '', gstRate: 0, taxMode: 'No GST' }
+    : { hsn: line.hsn, gstRate: outletPaise(line.gstRate), taxMode: line.taxMode };
+  const rows = [];
+  if (hasBox) rows.push({ flavourId: line.flavourId, unit: 'Box', quantity: boxes, rate: boxRate, discount: bd, ...tax });
+  if (hasLoose) rows.push({ flavourId: line.flavourId, unit: 'Bottle', quantity: loose, rate: bottleRate, discount: ld, ...tax });
+  return rows;
+}
+function outletEstimateBill(lines, billType, billDiscountRaw) {
+  if (!billType) return null;
+  const billDiscount = outletPaise(billDiscountRaw);
+  const items = [];
+  for (const line of lines) {
+    if (billType === 'GST') {
+      const gstRate = outletPaise(line.gstRate);
+      if (line.gstRate === '' || !Number.isInteger(gstRate) || gstRate < 0 || gstRate > 10000) return null;
+    }
+    const expanded = outletExpandLine(line, billType);
+    if (!expanded) continue;
+    for (const row of expanded) {
+      const amount = row.quantity * row.rate - row.discount;
+      if (amount <= 0) return null;
+      items.push({ amount, taxMode: row.taxMode, gstRate: row.gstRate });
+    }
+  }
+  if (!items.length || !Number.isSafeInteger(billDiscount) || billDiscount < 0) return null;
+  const subtotal = items.reduce((sum, item) => sum + item.amount, 0);
+  if (billDiscount >= subtotal) return null;
+  let running = 0, allocated = 0, taxable = 0, gst = 0;
+  for (const { amount, taxMode, gstRate } of items) {
+    running += amount;
+    const cum = outletRatio(billDiscount, running, subtotal);
+    const net = amount - (cum - allocated);
+    allocated = cum;
+    const base = taxMode === 'GST included' ? outletRatio(net, 10000, 10000 + gstRate) : net;
+    taxable += base;
+    gst += taxMode === 'GST included' ? net - base : outletRatio(base, gstRate, 10000);
+  }
+  return { billType, subtotal, billDiscount, taxable, gst, total: taxable + gst };
+}
 const bottleMultiplier = (unit, product) => unit === 'Box' ? product?.packSize : 1;
+function formatPackBreakdown(bottles, packSize, tr) {
+  const count = Number(bottles) || 0;
+  const pack = Number(packSize) || 0;
+  if (!pack || count <= 0) return `${count} ${tr(count === 1 ? 'bottle' : 'bottles')}`;
+  const boxes = Math.floor(count / pack);
+  const loose = count % pack;
+  if (boxes > 0 && loose > 0) {
+    return `${boxes} ${tr(boxes === 1 ? 'box' : 'boxes')} + ${loose} ${tr('loose')} (${count} ${tr('bottles')})`;
+  }
+  if (boxes > 0) return `${boxes} ${tr(boxes === 1 ? 'box' : 'boxes')} (${count} ${tr('bottles')})`;
+  return `${loose} ${tr(loose === 1 ? 'bottle' : 'bottles')}`;
+}
 const count = new Intl.NumberFormat('en-IN');
 const viewTitles = {
   Dashboard: 'Outlet overview',
@@ -160,13 +304,14 @@ function ProductTracking({ data, stock, transfers, bills, selectedOutlet, onView
   </div>;
 }
 
-function ProductLines({ lines, setLines, products, prices, busy, dispatch, createBill }) {
+function ProductLines({ lines, setLines, products, prices, busy, dispatch, createBill, billType = '', onSelectFlavour }) {
   const { tr } = useLanguage();
   function update(key, changes) {
     setLines(lines.map((line) => line.key === key ? { ...line, ...changes } : line));
   }
-  const addProduct = <button type="button" disabled={busy || lines.length >= Math.min(50, products.length)}
-    onClick={() => setLines([...lines, newLine()])}>{createBill ? tr('+ Add item') : tr('Add product')}</button>;
+  const addProduct = <button type="button" className={dispatch ? 'dispatch-add-btn' : undefined}
+    disabled={busy || lines.length >= Math.min(50, products.length)}
+    onClick={() => setLines([...lines, newLine()])}>{createBill ? tr('+ Add item') : dispatch ? tr('+ Add product') : tr('Add product')}</button>;
   const rows = lines.map((line, index) => {
     const product = products.find((item) => item.flavourId === line.flavourId);
     const isBox = line.unit === 'Box';
@@ -174,93 +319,269 @@ function ProductLines({ lines, setLines, products, prices, busy, dispatch, creat
     const price = product?.pricing?.[isBox ? 'boxPrice' : 'bottlePrice'];
     const multiplier = bottleMultiplier(line.unit, product);
     const maxQuantity = multiplier ? Math.floor(Math.min(100000, product?.bottles ?? 100000) / multiplier) : 0;
-    const rowClass = createBill ? 'sales-line outlet-bill-line' : dispatch ? 'outlet-line outlet-dispatch-line' : 'outlet-line';
-    return <div className={rowClass} key={line.key}>
-      <Dropdown label={createBill ? tr('Product') : tr('Product {index}', { index: index + 1 })} placeholder={tr('Select a product')} value={line.flavourId}
-        disabled={busy} onChange={(flavourId) => update(line.key, { flavourId, unit: 'Bottle' })}
-        options={products.filter((item) => item.flavourId === line.flavourId ||
-          !lines.some((row) => row.flavourId === item.flavourId)).map((item) => ({
+    const qtyNum = Number(line.quantity) || 0;
+    const totalBottles = product && qtyNum > 0 && multiplier ? qtyNum * multiplier : 0;
+    const productDropdown = <Dropdown label={createBill ? tr('Flavour') : dispatch ? tr('Flavour / product') : tr('Product {index}', { index: index + 1 })}
+      placeholder={createBill ? tr('Select flavour') : tr('Select a product')} value={line.flavourId}
+      disabled={busy} onChange={(flavourId) => {
+        if (createBill && onSelectFlavour) onSelectFlavour(line, flavourId);
+        else update(line.key, createBill ? { flavourId, boxes: '', boxRate: '', boxTotal: '', loose: '', bottleRate: '', bottleTotal: '', discount: '', lineTotal: '', rateHint: '' } : { flavourId, unit: 'Bottle' });
+      }}
+      options={products.filter((item) => item.flavourId === line.flavourId ||
+        !lines.some((row) => row.flavourId === item.flavourId)).map((item) => {
+        const itemType = [item.machine ? tr(item.machine) : '', item.bottleMl ? `${item.bottleMl} ml` : ''].filter(Boolean).join(' · ');
+        const itemPack = Number(item.packSize) || 0;
+        const itemStock = itemPack && item.bottles > 0
+          ? `${Math.floor(item.bottles / itemPack)} ${tr(Math.floor(item.bottles / itemPack) === 1 ? 'box' : 'boxes')}${item.bottles % itemPack ? ` + ${item.bottles % itemPack} ${tr('loose')}` : ''} (${item.bottles} ${tr('bottles')})`
+          : tr('{count} bottles available', { count: item.bottles });
+        return {
           value: item.flavourId,
-          label: createBill ? item.name : `${item.name} · ${tr('{count} bottles available', { count: item.bottles })}${prices ? ' · ' + tr('{price} per bottle', { price: money(prices[item.flavourId]) }) : ''}`,
-        }))} />
-      {dispatch && <Dropdown label={tr('Unit')} value={line.unit} disabled={busy}
-        options={[{ value: 'Bottle', label: tr('Bottle') }, {
-          value: 'Box', label: tr('Box'), disabled: !product?.packSize || product.bottles < product.packSize,
-        }]}
-        onChange={(unit) => update(line.key, { unit, quantity: '' })} />}
-      <label>{dispatch ? tr('Quantity') : tr('Bottles')}
+          label: `${[item.name, itemType, itemStock].filter(Boolean).join(' · ')}`,
+        };
+      })} />;
+
+    if (dispatch) {
+      const overStock = Boolean(product && qtyNum > maxQuantity);
+      return <article className={`dispatch-item-card${overStock ? ' has-error' : ''}`} key={line.key}>
+        <div className="dispatch-item-head">
+          <span className="dispatch-item-index">#{index + 1}</span>
+          {productDropdown}
+          {lines.length > 1 && <IconActionButton action="delete" label={tr('Remove product {index}', { index: index + 1 })}
+            disabled={busy} onClick={() => setLines(lines.filter((row) => row.key !== line.key))} />}
+        </div>
+        {product && <div className="dispatch-stock-strip">
+          {product.machine && <span className={`sales-type-badge is-${product.machine.toLowerCase()}`}>{tr(product.machine)}</span>}
+          <span className="dispatch-stock-pill">
+            {packSize
+              ? `${Math.floor(product.bottles / packSize)} ${tr(Math.floor(product.bottles / packSize) === 1 ? 'box' : 'boxes')}${product.bottles % packSize ? ` + ${product.bottles % packSize} ${tr('loose')}` : ''}`
+              : `${product.bottles} ${tr(product.bottles === 1 ? 'bottle' : 'bottles')}`} {tr('available')}
+          </span>
+          <span className="dispatch-stock-meta">
+            {product.bottles} {tr(product.bottles === 1 ? 'bottle' : 'bottles')}
+            {packSize ? ` · ${tr('{count} bottles per box', { count: packSize })}` : ` · ${tr('Box pack size unavailable')}`}
+            {product.bottleMl ? ` · ${product.bottleMl} ml` : ''}
+            {Number.isFinite(price) ? ` · ${money(price)} / ${tr(line.unit.toLowerCase())}` : ''}
+          </span>
+        </div>}
+        <div className="dispatch-item-controls">
+          <Dropdown label={tr('Unit')} value={line.unit} disabled={busy}
+            options={[{ value: 'Bottle', label: tr('Bottle') }, {
+              value: 'Box', label: tr('Box'), disabled: !product?.packSize || product.bottles < product.packSize,
+            }]}
+            onChange={(unit) => update(line.key, { unit, quantity: '' })} />
+          <label>{tr('Quantity')}
+            <input type="number" min="1" max={maxQuantity || undefined} step="1" required placeholder="0"
+              value={line.quantity} onChange={(event) => update(line.key, { quantity: event.target.value })} />
+          </label>
+          <div className="dispatch-item-total">
+            <span>{tr('Total bottles')}</span>
+            <strong>{totalBottles}</strong>
+          </div>
+        </div>
+        {overStock && <p className="error sales-line-stock" role="alert">
+          {tr('Maximum quantity is {max} {unit}.', { max: count.format(maxQuantity), unit: tr(line.unit.toLowerCase()) })}
+        </p>}
+      </article>;
+    }
+
+    if (createBill) {
+      const boxes = outletQty(line.boxes);
+      const loose = outletQty(line.loose);
+      const usedBottles = (product && packSize && boxes > 0 ? boxes * packSize : 0) + (loose > 0 ? loose : 0);
+      const maxBoxes = packSize && product ? Math.min(100000, Math.floor(product.bottles / packSize)) : 0;
+      const maxLoose = product ? Math.min(100000, Math.max(0, product.bottles - (packSize && boxes > 0 ? boxes * packSize : 0))) : 100000;
+      const gross = outletLineGross(line);
+      const lineDiscount = outletPaise(line.discount) > 0 ? outletPaise(line.discount) : 0;
+      const overStock = Boolean(product && usedBottles > product.bottles);
+      const badDiscount = Boolean(product && gross > 0 && lineDiscount >= gross);
+      const changeUnit = (prefix, field, value) => setLines(lines.map((row) => row.key === line.key ? outletUpdateUnit(row, prefix, field, value) : row));
+      const changeTotal = (value) => setLines(lines.map((row) => row.key === line.key ? outletUpdateLineTotal(row, value) : row));
+      return <article className={`sales-item-card${overStock || badDiscount ? ' has-error' : ''}`} key={line.key}>
+        <div className="sales-item-head">
+          <span className="sales-item-index">#{index + 1}</span>
+          {productDropdown}
+          <IconActionButton action="delete" label={tr('Remove product {index}', { index: index + 1 })}
+            disabled={busy || lines.length === 1} onClick={() => setLines(lines.filter((row) => row.key !== line.key))} />
+        </div>
+        {product && <div className="sales-stock-strip">
+          {product.machine && <span className={`sales-type-badge is-${product.machine.toLowerCase()}`}>{tr(product.machine)}</span>}
+          <span className="sales-stock-pill">
+            {formatPackBreakdown(product.bottles, packSize, tr)} {tr('available')}
+          </span>
+          <span className="sales-stock-meta">
+            {packSize ? tr('{count} bottles per box', { count: packSize }) : ''}
+            {product.bottleMl ? `${packSize ? ' · ' : ''}${product.bottleMl} ml` : ''}
+          </span>
+          {line.rateHint && <span className="sales-history-hint">{tr('Last rate from {number}', { number: line.rateHint })}</span>}
+        </div>}
+        <div className="sales-unit-grid">
+          <div className={`sales-unit-panel sales-unit-box${boxes > 0 ? ' is-active' : ''}`}>
+            <div className="sales-unit-panel-head">
+              <span>{tr('Boxes')}</span>
+              <small>{product && packSize && boxes > 0 ? `${boxes * packSize} ${tr('bottles')}` : tr('Per box')}</small>
+            </div>
+            <div className="sales-unit-fields">
+              <label>{tr('Qty')}<input type="number" min="0" max={packSize ? maxBoxes : 0} step="1" placeholder="0"
+                disabled={busy || (product && !packSize)}
+                value={line.boxes} onChange={(event) => changeUnit('box', 'boxes', event.target.value)} /></label>
+              <label>{tr('Per box (₹)')}<input type="number" min="0.01" max="1000000" step="0.01" required={boxes > 0}
+                value={line.boxRate} onChange={(event) => changeUnit('box', 'boxRate', event.target.value)} /></label>
+              <label>{tr('Total (₹)')}<input type="number" min="0" max="1000000" step="0.01"
+                value={line.boxTotal} onChange={(event) => changeUnit('box', 'boxTotal', event.target.value)} /></label>
+            </div>
+          </div>
+          <div className={`sales-unit-panel sales-unit-loose${loose > 0 ? ' is-active' : ''}`}>
+            <div className="sales-unit-panel-head">
+              <span>{tr('Loose bottles')}</span>
+              <small>{loose > 0 ? `${loose} ${tr(loose === 1 ? 'bottle' : 'bottles')}` : tr('Per bottle')}</small>
+            </div>
+            <div className="sales-unit-fields">
+              <label>{tr('Qty')}<input type="number" min="0" max={maxLoose} step="1" placeholder="0"
+                value={line.loose} onChange={(event) => changeUnit('loose', 'loose', event.target.value)} /></label>
+              <label>{tr('Per bottle (₹)')}<input type="number" min="0.01" max="1000000" step="0.01" required={loose > 0}
+                value={line.bottleRate} onChange={(event) => changeUnit('loose', 'bottleRate', event.target.value)} /></label>
+              <label>{tr('Total (₹)')}<input type="number" min="0" max="1000000" step="0.01"
+                value={line.bottleTotal} onChange={(event) => changeUnit('loose', 'bottleTotal', event.target.value)} /></label>
+            </div>
+          </div>
+        </div>
+        {billType === 'GST' && <div className="sales-item-tax">
+          <label>{tr('HSN code')}<input required inputMode="numeric" pattern="[0-9]{4,8}" maxLength={8} placeholder="2202"
+            value={line.hsn} onChange={(event) => update(line.key, { hsn: event.target.value })} /></label>
+          <label>{tr('GST %')}<input type="number" required min="0" max="100" step="0.01" placeholder="12"
+            value={line.gstRate} onChange={(event) => update(line.key, { gstRate: event.target.value })} /></label>
+          <Dropdown label={tr('GST treatment')} value={line.taxMode} disabled={busy}
+            options={[{ value: 'GST extra', label: tr('GST extra') }, { value: 'GST included', label: tr('GST included') }]}
+            onChange={(taxMode) => update(line.key, { taxMode })} />
+        </div>}
+        <div className="sales-item-foot">
+          {lineDiscount > 0 && <small className="sales-item-discount-tag">−{money(lineDiscount)}</small>}
+          <div className="sales-item-total-edit">
+            <label>{tr('Total (₹)')}<input type="number" min="0" max="1000000" step="0.01"
+              value={line.lineTotal} onChange={(event) => changeTotal(event.target.value)} /></label>
+          </div>
+        </div>
+        {overStock && <p className="error sales-line-stock" role="alert">
+          {tr('Maximum quantity is {max} {unit}.', { max: count.format(product.bottles), unit: tr(product.bottles === 1 ? 'bottle' : 'bottles') })}
+        </p>}
+        {badDiscount && <p className="error sales-line-stock" role="alert">
+          {tr('Item discount must be less than the line amount.')}
+        </p>}
+      </article>;
+    }
+
+    const rowClass = 'outlet-line';
+    return <div className={rowClass} key={line.key}>
+      {productDropdown}
+      <label>{tr('Bottles')}
         <input type="number" min="1" max={maxQuantity} step="1" required
           value={line.quantity} onChange={(event) => update(line.key, { quantity: event.target.value })} />
       </label>
       {lines.length > 1 && <IconActionButton action="delete" label={tr('Remove product {index}', { index: index + 1 })} disabled={busy} onClick={() => setLines(lines.filter((row) => row.key !== line.key))} />}
-      {createBill && product && <small className="muted">
-        <strong>{count.format(product.bottles)}</strong> {tr(product.bottles === 1 ? 'bottle' : 'bottles')} {tr('available')}
-        {' · '}{tr('{price} per bottle', { price: money(prices[product.flavourId]) })}
-      </small>}
-      {createBill && product && Number(line.quantity) > maxQuantity && <p className="error sales-line-stock" role="alert">
-        {tr('Maximum quantity is {max} {unit}.', { max: count.format(maxQuantity), unit: tr(maxQuantity === 1 ? 'bottle' : 'bottles') })}
-      </p>}
-      {dispatch && product && <small className="outlet-box-details">
-        <strong>{isBox && packSize ? tr('{count} full boxes', { count: Math.floor(product.bottles / packSize) }) : tr('{count} bottles', { count: product.bottles })} {tr('available')}</strong>
-        {isBox && packSize && ' · ' + tr('{count} loose bottles', { count: product.bottles % packSize })}
-        {Number.isFinite(price) && ' · ' + money(price) + ' ' + tr('per') + ' ' + tr(line.unit.toLowerCase())}
-        {isBox && packSize && ' · ' + tr('{count} bottles per box', { count: packSize })}
-        {product.pricing?.taxMode && ' · ' + tr(product.pricing.taxMode)}
-        {!packSize && ' · ' + tr('Box pack size unavailable')}
-      </small>}
     </div>;
   });
+  if (dispatch) {
+    return <section className="dispatch-card" aria-labelledby="dispatch-products-heading">
+      <div className="dispatch-card-head">
+        <div className="dispatch-section-title">
+          <span className="dispatch-step-badge" aria-hidden="true">2</span>
+          <h3 id="dispatch-products-heading">{tr('Products')}</h3>
+          <span className="dispatch-count-pill">{lines.length} {tr(lines.length === 1 ? 'product' : 'products')}</span>
+        </div>
+        {addProduct}
+      </div>
+      <div className="dispatch-items-list">{rows}</div>
+    </section>;
+  }
   return createBill
     ? <section className="sales-bill-section" aria-labelledby="outlet-bill-items-heading">
-      <div className="sales-line-heading"><h3 id="outlet-bill-items-heading">{tr('Bill items')}</h3>{addProduct}</div>
-      {rows}
+      <div className="sales-line-heading">
+        <div className="sales-section-head">
+          <span className="sales-step-badge" aria-hidden="true">3</span>
+          <h3 id="outlet-bill-items-heading">{tr('Bill items')}</h3>
+          <span className="sales-count-pill">{lines.length} {tr(lines.length === 1 ? 'item' : 'items')}</span>
+        </div>
+        <button type="button" className="sales-add-btn" disabled={busy || lines.length >= Math.min(50, products.length)}
+          onClick={() => setLines([...lines, newBillLine()])}>{tr('+ Add item')}</button>
+      </div>
+      <div className="sales-items-list">{rows}</div>
     </section>
     : <fieldset className="outlet-lines"><legend>{tr('Products')}</legend>{rows}{addProduct}</fieldset>;
 }
 
-function OutletBillSummary({ lines, products, prices, taxes }) {
+function OutletBillSummary({ lines, products, billType, setBillType, billDiscount, setBillDiscount, busy }) {
   const { tr } = useLanguage();
-  const items = lines.map(({ flavourId, quantity }) => ({
-    flavourId,
-    product: products.find((item) => item.flavourId === flavourId),
-    quantity: Number(quantity),
-  }));
-  const ready = items.length > 0 && items.every(({ product, quantity }) =>
-    product && Number.isInteger(quantity) && quantity >= 1 && quantity <= Math.min(product.bottles, 100000));
-  const hasTaxDetails = ready && items.every(({ flavourId }) => taxes?.[flavourId]);
-  let bottles = 0;
-  let taxable = 0;
-  let gst = 0;
-  for (const { flavourId, quantity } of items) {
-    bottles += quantity;
-    if (!hasTaxDetails) continue;
-    const { gstRate, taxMode } = taxes[flavourId];
-    const gross = prices[flavourId] * quantity;
-    const includesGst = taxMode === 'GST included';
-    const base = includesGst ? Math.round(gross * 10000 / (10000 + gstRate)) : gross;
-    taxable += base;
-    gst += includesGst ? gross - base : Math.round(base * gstRate / 10000);
-  }
-  return <aside className="sales-bill-section sales-bill-summary" aria-labelledby="outlet-bill-summary-heading">
-    <h3 id="outlet-bill-summary-heading">{tr('Bill summary')}</h3>
-    {ready ? <dl className="sales-totals" aria-live="polite">
-      <div><dt>{tr('Bottles')}</dt><dd>{count.format(bottles)}</dd></div>
-      {hasTaxDetails && <>
-        <div><dt>{tr('Before GST')}</dt><dd>{money(taxable)}</dd></div>
-        <div><dt>{tr('GST')}</dt><dd>{money(gst)}</dd></div>
-        <div><dt>{tr('Estimated total')}</dt><dd>{money(taxable + gst)}</dd></div>
-      </>}
-    </dl> : <p className="muted">{tr('Select products and enter their quantities to see the total.')}</p>}
+  const estimate = outletEstimateBill(lines, billType, billDiscount);
+  const live = lines.reduce((acc, line) => {
+    const product = products.find((item) => item.flavourId === line.flavourId);
+    const boxes = outletQty(line.boxes);
+    const loose = outletQty(line.loose);
+    if (product) {
+      const pack = Number(product.packSize) || 1;
+      acc.bottles += (boxes > 0 ? boxes * pack : 0) + (loose > 0 ? loose : 0);
+    }
+    const gross = outletLineGross(line);
+    const disc = outletPaise(line.discount) > 0 ? outletPaise(line.discount) : 0;
+    acc.subtotal += Math.max(0, gross - disc);
+    return acc;
+  }, { bottles: 0, subtotal: 0 });
+  const discPaise = outletPaise(billDiscount) > 0 ? outletPaise(billDiscount) : 0;
+  return <aside className="sales-summary-card" aria-labelledby="outlet-bill-summary-heading">
+    <div className="sales-summary-head">
+      <h3 id="outlet-bill-summary-heading">{tr('Bill summary')}</h3>
+      <span className="sales-summary-badge">{tr(estimate ? 'Estimate' : 'Draft')}</span>
+    </div>
+    <div className="sales-summary-body">
+      <div className="sales-billtype-field">
+        <span className="dropdown-label">{tr('Bill type')}</span>
+        <div className="sales-billtype-toggle" role="radiogroup" aria-label={tr('Bill type')}>
+          {Object.entries(outletBillTypes).map(([value, label]) => (
+            <button key={value} type="button" role="radio" aria-checked={billType === value}
+              className={billType === value ? 'is-selected' : undefined}
+              disabled={busy} onClick={() => setBillType(value)}>
+              {tr(label)}
+            </button>
+          ))}
+        </div>
+      </div>
+      <label>{tr('Bill discount (₹)')}<input type="number" min="0" max="1000000" step="0.01"
+        value={billDiscount} onChange={(event) => setBillDiscount(event.target.value)} /></label>
+      <dl className="sales-summary-rows" aria-live="polite">
+        <div><dt>{tr('Items subtotal')}</dt><dd>{money(estimate?.subtotal ?? live.subtotal)}</dd></div>
+        <div><dt>{tr('Bill discount')}</dt><dd>{discPaise > 0 ? '−' + money(discPaise) : money(0)}</dd></div>
+        {billType === 'GST' && <>
+          <div><dt>{tr('Before GST')}</dt><dd>{estimate ? money(estimate.taxable) : '—'}</dd></div>
+          <div><dt>{tr('GST')}</dt><dd>{estimate ? money(estimate.gst) : '—'}</dd></div>
+        </>}
+      </dl>
+      <div className="sales-summary-total">
+        <div>
+          <span>{tr(estimate ? 'Estimated total' : 'Subtotal')}</span>
+          <small>{count.format(live.bottles)} {tr(live.bottles === 1 ? 'bottle' : 'bottles')}</small>
+        </div>
+        <strong>{money(estimate ? estimate.total : Math.max(0, live.subtotal - discPaise))}</strong>
+      </div>
+      <p className="sales-summary-hint">{estimate
+        ? (lines.some((line) => !line.flavourId)
+          ? tr('Select a flavour for each item before reviewing.')
+          : tr('Review totals to verify this amount before saving.'))
+        : billType === 'GST' && lines.some((line) => line.gstRate === '')
+          ? tr('Enter GST % to calculate tax.')
+          : tr('Select the bill type and enter the quantity and price.')}</p>
+    </div>
   </aside>;
 }
 
 function PaymentFields({ accounts, paymentModes, editor, setEditor, busy }) {
   const { tr } = useLanguage();
   return <>
-    {!accounts.length && <p className="error" role="alert">{tr('Ask your admin to set up a collection account in Accounts.')}</p>}
+    {!accounts.length && <p className="error" role="alert">{tr('Ask your admin to set up a collection account in Finance.')}</p>}
     <Dropdown label={tr('Collection account')} placeholder={tr('Select an account')} value={editor.accountId}
       disabled={busy || !accounts.length} onChange={(accountId) => setEditor((current) => ({ ...current, accountId }))}
-      options={accounts.map(({ id, name }) => ({ value: id, label: name }))} />
+      options={accounts.map(({ id, name, type, partner }) => ({
+        value: id,
+        label: [name, type ? tr(type) : '', partner || ''].filter(Boolean).join(' · '),
+      }))} />
     <Dropdown label={tr('Payment mode')} placeholder={tr('Select a mode')} value={editor.mode}
       disabled={busy} onChange={(mode) => setEditor((current) => ({ ...current, mode }))}
       options={paymentModes.map((value) => ({ value, label: tr(value) }))} />
@@ -348,6 +669,11 @@ export default function Outlets({ api, Dialog, outlet, outletTab, onBillCreated,
   const [returnReason, setReturnReason] = useState('');
   const [customerChoice, setCustomerChoice] = useState('');
   const [customerName, setCustomerName] = useState('');
+  const [customerNumber, setCustomerNumber] = useState('');
+  const [customerAddress, setCustomerAddress] = useState('');
+  const [customerGst, setCustomerGst] = useState('');
+  const [billType, setBillType] = useState('');
+  const [billDiscount, setBillDiscount] = useState('');
   const hiddenCustomersKey = 'bery-biz:hidden-outlet-customers:' + (outlet?.id ?? 'all');
   const [hiddenCustomers, setHiddenCustomers] = useState(() => {
     try {
@@ -383,10 +709,16 @@ export default function Outlets({ api, Dialog, outlet, outletTab, onBillCreated,
       bill: {
         number: bill.number,
         date: bill.date,
-        party: { name: bill.customer },
+        ...(bill.billType && { billType: bill.billType }),
+        party: {
+          name: bill.customer,
+          ...(bill.customerNumber && { number: bill.customerNumber }),
+          ...(bill.customerAddress && { address: bill.customerAddress }),
+          ...(bill.customerGst && { gst: bill.customerGst }),
+        },
         outletName: bill.outletName,
         payment: bill.balance === 0 ? 'Paid' : 'Credit',
-        billDiscount: 0,
+        billDiscount: bill.billDiscount ?? 0,
         taxable: (bill.lines ?? []).reduce((sum, line) => sum + (line.taxable ?? 0), 0),
         gst: (bill.lines ?? []).reduce((sum, line) => sum + (line.gst ?? 0), 0),
         total: bill.total,
@@ -394,12 +726,15 @@ export default function Outlets({ api, Dialog, outlet, outletTab, onBillCreated,
         netTotal: bill.netTotal ?? bill.total,
         lines: (bill.lines ?? []).map((line) => ({
           name: line.name,
+          ...(line.machine && { machine: line.machine }),
+          ...(line.bottleMl && { bottleMl: line.bottleMl }),
           hsn: line.hsn || '',
-          quantity: line.bottles,
-          unit: 'Bottle',
-          rate: line.price ?? Math.round((line.total ?? 0) / Math.max(1, line.bottles)),
-          discount: 0,
-          allocatedDiscount: 0,
+          quantity: line.quantity ?? line.bottles,
+          unit: line.unit ?? 'Bottle',
+          bottles: line.bottles,
+          rate: line.rate ?? line.price ?? Math.round((line.total ?? 0) / Math.max(1, line.bottles)),
+          discount: line.discount ?? 0,
+          allocatedDiscount: line.allocatedDiscount ?? 0,
           gstRate: line.gstRate ?? 0,
           gst: line.gst ?? 0,
           total: line.total ?? 0,
@@ -451,19 +786,22 @@ export default function Outlets({ api, Dialog, outlet, outletTab, onBillCreated,
   }
 
   const outletWhatsappText = invoice && [
-    (branding?.invoiceTitle || tr('Sales invoice')) + ' — ' + companyName + ' (' + invoice.outletName + ')',
+    ((invoice.billType ? tr(outletBillTypes[invoice.billType]) : '') || branding?.invoiceTitle || tr('Sales invoice')) + ' — ' + companyName + ' (' + invoice.outletName + ')',
     invoice.number + ' · ' + date(invoice.date),
     ...(branding?.gst ? [tr('Seller GSTIN') + ': ' + branding.gst] : []),
-    tr('Customer') + ': ' + invoice.customer,
+    tr('Customer') + ': ' + invoice.customer + (invoice.customerGst ? ' (GSTIN: ' + invoice.customerGst + ')' : ''),
     '---',
     ...(invoice.lines ?? []).map((line) => {
+      const kind = [line.machine ? tr(line.machine) : '', line.bottleMl ? `${line.bottleMl} ml` : ''].filter(Boolean).join(' · ');
       const hsn = line.hsn ? ' [HSN ' + line.hsn + ']' : '';
       const pct = Number(((line.gstRate ?? 0) / 100).toFixed(2));
-      return line.name + hsn + ' × ' + line.bottles + ' ' + tr('Bottle') + ' | GST ' + pct + '%: ' + money(line.gst) + ' = ' + money(line.total);
+      const qtyLabel = (line.quantity ?? line.bottles) + ' ' + tr(line.unit ?? 'Bottle');
+      const tax = invoice.billType === 'No GST' ? '' : ' | GST ' + pct + '%: ' + money(line.gst);
+      return line.name + (kind ? ' (' + kind + ')' : '') + hsn + ' × ' + qtyLabel + tax + ' = ' + money(line.total);
     }),
     '---',
-    tr('Before GST') + ': ' + money(invoiceTaxable),
-    tr('GST') + ': ' + money(invoiceGst),
+    ...(invoice.billDiscount > 0 ? [tr('Bill discount') + ': ' + money(invoice.billDiscount)] : []),
+    ...(invoice.billType === 'No GST' ? [] : [tr('Before GST') + ': ' + money(invoiceTaxable), tr('GST') + ': ' + money(invoiceGst)]),
     tr('Original total') + ': ' + money(invoice.total),
     ...(invoice.returnedTotal > 0 ? [
       tr('Returned') + ': ' + money(invoice.returnedTotal),
@@ -533,6 +871,11 @@ export default function Outlets({ api, Dialog, outlet, outletTab, onBillCreated,
     if (type === 'bill') {
       setCustomerChoice('');
       setCustomerName('');
+      setCustomerNumber('');
+      setCustomerAddress('');
+      setCustomerGst('');
+      setBillType('');
+      setBillDiscount('');
     }
     if (type === 'bill-edit') {
       const existing = record?.customer ?? '';
@@ -541,7 +884,7 @@ export default function Outlets({ api, Dialog, outlet, outletTab, onBillCreated,
     }
     setLines(type === 'bill-edit' ? record.lines.map(({ flavourId, bottles }) =>
       ({ ...newLine(), flavourId, quantity: String(bottles) })) :
-      type === 'dispatch' || type === 'bill' ? [newLine()] : []);
+      type === 'dispatch' ? [newLine()] : type === 'bill' ? [newBillLine()] : []);
     setReceived(type === 'receipt' ? Object.fromEntries(record.lines.map((line) =>
       [line.flavourId, { received: '', reason: '' }])) : {});
     setEditor({
@@ -610,7 +953,53 @@ export default function Outlets({ api, Dialog, outlet, outletTab, onBillCreated,
       }
       body.customer = name;
     }
-    if (type === 'dispatch' || type === 'bill' || type === 'bill-edit') {
+    if (type === 'bill') {
+      if (!billType) {
+        setFormError(tr('Choose a bill type.'));
+        return;
+      }
+      if (!data.manualBillPricing) {
+        setFormError(tr('Restart the backend to use manual billing prices.'));
+        return;
+      }
+      const expandedLines = [];
+      for (const line of lines) {
+        if (!line.flavourId) {
+          setFormError(tr('Select a flavour for each item.'));
+          return;
+        }
+        const boxes = outletQty(line.boxes);
+        const loose = outletQty(line.loose);
+        if (boxes <= 0 && loose <= 0) {
+          setFormError(tr('Enter boxes or loose bottles for each item.'));
+          return;
+        }
+        if (boxes > 0 && !(outletPaise(line.boxRate) > 0)) {
+          setFormError(tr('Enter price per box for each item with boxes.'));
+          return;
+        }
+        if (loose > 0 && !(outletPaise(line.bottleRate) > 0)) {
+          setFormError(tr('Enter price per bottle for each item with loose bottles.'));
+          return;
+        }
+        const expanded = outletExpandLine(line, billType);
+        if (!expanded) {
+          setFormError(tr('Enter valid quantity, rate and discount for each item.'));
+          return;
+        }
+        expandedLines.push(...expanded);
+      }
+      if (expandedLines.length > 50) {
+        setFormError(tr('A bill can have up to 50 box/bottle lines.'));
+        return;
+      }
+      body.billType = billType;
+      body.billDiscount = outletPaise(billDiscount);
+      body.customerNumber = customerNumber.trim();
+      body.customerAddress = customerAddress.trim();
+      body.customerGst = customerGst.trim().toUpperCase();
+      body.lines = expandedLines;
+    } else if (type === 'dispatch' || type === 'bill-edit') {
       if (lines.some((line) => !editorProducts.some((item) => item.flavourId === line.flavourId))) {
         setFormError(tr('Select a product for each line.'));
         return;
@@ -748,7 +1137,7 @@ export default function Outlets({ api, Dialog, outlet, outletTab, onBillCreated,
   const stock = data?.stock.filter(visible) ?? [];
   const stockItems = outlet ? stock[0]?.items ?? [] : (data?.factoryStock ?? [])
     .map(({ id, ...item }) => ({ ...item, flavourId: id }));
-  const products = stockItems.filter((item) => item.bottles > 0 && (!outlet || data.bottlePrices[item.flavourId] > 0));
+  const products = stockItems.filter((item) => item.bottles > 0 && (!outlet || data.manualBillPricing || data.bottlePrices[item.flavourId] > 0));
   const availableStock = tab === 'Dashboard' ? stockItems.filter((item) => item.bottles > 0).slice(0, 6) : [];
   const editorProducts = editor?.type === 'bill-edit' ? stockItems.map((item) => ({
     ...item, bottles: item.bottles + (editor.record.lines.find((line) => line.flavourId === item.flavourId)?.bottles ?? 0),
@@ -798,6 +1187,96 @@ export default function Outlets({ api, Dialog, outlet, outletTab, onBillCreated,
     'return-edit': tr('Edit sales return'), 'return-delete': tr('Delete sales return'),
     'collection-edit': tr('Edit collection {number}', { number: editor?.record?.number }), 'collection-delete': tr('Delete collection?') };
   const creatingBill = editor?.type === 'bill';
+  const handleOutletSelectCustomer = (value) => {
+    setCustomerChoice(value);
+    if (!value || value === '__new__') {
+      setCustomerName('');
+      setCustomerNumber('');
+      setCustomerAddress('');
+      setCustomerGst('');
+      return;
+    }
+    setCustomerName(value);
+    const lastBill = (data?.bills ?? []).find((bill) => bill.customer === value);
+    if (lastBill) {
+      setCustomerNumber(lastBill.customerNumber ?? '');
+      setCustomerAddress(lastBill.customerAddress ?? '');
+      setCustomerGst(lastBill.customerGst ?? '');
+      if (lastBill.billType) setBillType(lastBill.billType);
+      const grouped = new Map();
+      const availMap = new Map(editorProducts.map((item) => [item.flavourId, item]));
+      for (const row of lastBill.lines ?? []) {
+        if (!availMap.has(row.flavourId)) continue;
+        let entry = grouped.get(row.flavourId);
+        if (!entry) {
+          entry = {
+            ...newBillLine(),
+            flavourId: row.flavourId,
+            hsn: row.hsn || '',
+            gstRate: row.gstRate ? outletFmtNum(row.gstRate) : '',
+            taxMode: row.taxMode === 'GST included' ? 'GST included' : 'GST extra',
+            rateHint: lastBill.number,
+          };
+          grouped.set(row.flavourId, entry);
+        }
+        const rate = row.rate ?? row.price ?? 0;
+        if (row.unit === 'Box') {
+          entry.boxes = String(outletQty(entry.boxes) + (row.quantity || 0));
+          if (rate > 0) entry.boxRate = outletFmtNum(rate);
+        } else {
+          entry.loose = String(outletQty(entry.loose) + (row.quantity || row.bottles || 0));
+          if (rate > 0) entry.bottleRate = outletFmtNum(rate);
+        }
+      }
+      const isBlank = lines.every((line) => !line.flavourId && !line.boxes && !line.loose);
+      if (isBlank && grouped.size > 0) {
+        const nextLines = [];
+        for (const entry of grouped.values()) {
+          const prod = availMap.get(entry.flavourId);
+          const pack = Number(prod?.packSize) || 1;
+          let rem = Math.max(0, prod?.bottles ?? 0);
+          const fitBoxes = Math.min(outletQty(entry.boxes), Math.floor(rem / pack));
+          entry.boxes = fitBoxes > 0 ? String(fitBoxes) : '';
+          rem -= fitBoxes * pack;
+          const fitLoose = Math.min(outletQty(entry.loose), rem);
+          entry.loose = fitLoose > 0 ? String(fitLoose) : '';
+          if (entry.boxes && entry.boxRate) entry.boxTotal = outletFmtNum(outletQty(entry.boxes) * outletPaise(entry.boxRate));
+          if (entry.loose && entry.bottleRate) entry.bottleTotal = outletFmtNum(outletQty(entry.loose) * outletPaise(entry.bottleRate));
+          nextLines.push(outletSyncTotal(entry));
+        }
+        if (nextLines.length) setLines(nextLines);
+      }
+    }
+  };
+  const handleOutletSelectFlavour = (line, flavourId) => {
+    let next = { ...line, flavourId, boxRate: '', boxTotal: '', bottleRate: '', bottleTotal: '', discount: '', lineTotal: '', rateHint: '' };
+    if (customerChoice && customerChoice !== '__new__' && flavourId) {
+      let boxRate = '', bottleRate = '', hsn = '', gstRate = '', taxMode = '', num = '';
+      for (const bill of data?.bills ?? []) {
+        if (bill.customer !== customerChoice) continue;
+        for (const row of bill.lines ?? []) {
+          if (row.flavourId !== flavourId) continue;
+          if (!num) num = bill.number;
+          const r = row.rate ?? row.price ?? 0;
+          if (!boxRate && row.unit === 'Box' && r > 0) boxRate = outletFmtNum(r);
+          if (!bottleRate && (!row.unit || row.unit === 'Bottle') && r > 0) bottleRate = outletFmtNum(r);
+          if (!hsn && row.hsn) {
+            hsn = row.hsn;
+            gstRate = row.gstRate ? outletFmtNum(row.gstRate) : '';
+            taxMode = row.taxMode === 'GST included' ? 'GST included' : 'GST extra';
+          }
+        }
+        if (boxRate && bottleRate && hsn) break;
+      }
+      if (boxRate) next.boxRate = boxRate;
+      if (bottleRate) next.bottleRate = bottleRate;
+      if (hsn && !next.hsn) next.hsn = hsn;
+      if (gstRate && next.gstRate === '') next.gstRate = gstRate;
+      if (taxMode && next.gstRate === gstRate) next.taxMode = taxMode;
+      if (boxRate || bottleRate || hsn) next.rateHint = num;
+    }
+    setLines(lines.map((row) => row.key === line.key ? outletSyncTotal(next) : row));
+  };
   const billCustomerFields = (creatingBill || editor?.type === 'bill-edit') && <>
     {customerChoice === '__new__' ? <div className="contact-name-entry">
       <label>{tr('Customer name')}
@@ -805,22 +1284,30 @@ export default function Outlets({ api, Dialog, outlet, outletTab, onBillCreated,
           <input required maxLength={120} autoComplete="off" placeholder={tr('Enter customer name')}
             value={customerName} onChange={(event) => setCustomerName(event.target.value)} />
           <button type="button" className="dropdown-clear" aria-label={tr('Back to saved customers')}
-            title={tr('Back to saved customers')} onClick={() => { setCustomerChoice(''); setCustomerName(''); }}>&times;</button>
+            title={tr('Back to saved customers')} onClick={() => handleOutletSelectCustomer('')}>&times;</button>
         </span>
       </label>
     </div> : <Dropdown label={tr('Customer name')} value={customerChoice} disabled={busy}
       placeholder={savedCustomers.length ? tr('Select customer') : tr('Select or add customer')}
-      onClear={customerChoice ? () => { setCustomerChoice(''); setCustomerName(''); } : undefined}
+      onClear={customerChoice ? () => handleOutletSelectCustomer('') : undefined}
       options={[
         ...savedCustomers.map((name) => ({
           value: name, label: name, onRemove: () => hideCustomer(name),
         })),
         { value: '__new__', label: tr('+ New customer') },
       ]}
-      onChange={(value) => {
-        setCustomerChoice(value);
-        setCustomerName(value === '__new__' ? '' : value);
-      }} />}
+      onChange={handleOutletSelectCustomer} />}
+    {creatingBill && <>
+      <MobileNumberField value={customerNumber} required={false} onChange={setCustomerNumber} />
+      <label>{tr('Customer address')}
+        <input maxLength={350} autoComplete="off" placeholder={tr('Enter customer address')}
+          value={customerAddress} onChange={(event) => setCustomerAddress(event.target.value)} />
+      </label>
+      {billType !== 'No GST' && <label>{tr('GSTIN (optional)')}
+        <input maxLength={15} placeholder="24ABCDE1234F1Z5"
+          value={customerGst} onChange={(event) => setCustomerGst(event.target.value.toUpperCase())} />
+      </label>}
+    </>}
     {hiddenCustomers.length > 0 && <button type="button" className="contact-picker-hide" disabled={busy}
       onClick={() => updateHiddenCustomers([])}>{tr('Restore removed customers')}</button>}
   </>;
@@ -934,9 +1421,20 @@ export default function Outlets({ api, Dialog, outlet, outletTab, onBillCreated,
           </div>,
           <ul className="outlet-transfer-lines">{transfer.lines.map((line, index) => {
             const receipt = transfer.receipt?.lines[index];
-            return <li key={line.flavourId}><strong>{line.name}</strong> · {line.bottles} {tr('sent')}
-              {receipt && <div>{receipt.received} {tr('received')}{receipt.shortage > 0 &&
-                <strong className="outlet-shortage"> · {receipt.shortage} {tr('short')} ({tr(receipt.reason)}{receipt.note && ' — ' + receipt.note})</strong>}</div>}
+            const sentText = formatPackBreakdown(line.bottles, line.packSize, tr);
+            const receivedText = receipt ? formatPackBreakdown(receipt.received, line.packSize, tr) : '';
+            return <li key={line.flavourId} className="outlet-transfer-item">
+              <div className="outlet-transfer-item-head">
+                <strong>{line.name}</strong>
+                {line.machine && <span className={`sales-type-badge is-${line.machine.toLowerCase()}`}>{tr(line.machine)}</span>}
+                {line.bottleMl > 0 && <small className="outlet-transfer-ml">{line.bottleMl} ml</small>}
+                {line.packSize > 0 && <small className="outlet-transfer-ml">· {tr('{count} bottles per box', { count: line.packSize })}</small>}
+              </div>
+              <div className="outlet-transfer-item-qty">
+                <span>{sentText} {tr('sent')}</span>
+                {receipt && <span> · {receivedText} {tr('received')}</span>}
+                {receipt?.shortage > 0 && <strong className="outlet-shortage"> · {receipt.shortage} {tr('short')} ({tr(receipt.reason)}{receipt.note && ' — ' + receipt.note})</strong>}
+              </div>
             </li>;
           })}</ul>,
           <><span className="outlet-status" data-status={transfer.status}>{tr(transfer.status)}</span>
@@ -944,11 +1442,17 @@ export default function Outlets({ api, Dialog, outlet, outletTab, onBillCreated,
             {outlet && !transfer.receipt && <div><button type="button" className="primary outlet-action outlet-receive-action" onClick={() => open('receipt', transfer)}>{tr('Receive stock')}</button></div>}
           </>,
         ] }))} />}
-      {tab === 'Stock' && stockView === 'inventory' && <Table headers={outlet ? ['Product', 'Bottles'] : ['Outlet', 'Product', 'Bottles']}
+      {tab === 'Stock' && stockView === 'inventory' && <Table headers={outlet ? ['Product', 'Stock'] : ['Outlet', 'Product', 'Stock']}
         empty={<EmptyState title={tr('No stock received yet')} description={tr('Inventory updates when an outlet confirms a stock receipt.')} />}
         rows={stock.flatMap(({ outletId, items }) => items.map((item) => ({
           id: outletId + item.flavourId,
-          cells: [...(outlet ? [] : [data.outlets.find((row) => row.id === outletId)?.name]), item.name, item.bottles],
+          cells: [...(outlet ? [] : [data.outlets.find((row) => row.id === outletId)?.name]),
+            <span className="outlet-transfer-item-head">
+              <strong>{item.name}</strong>
+              {item.machine && <span className={`sales-type-badge is-${item.machine.toLowerCase()}`}>{tr(item.machine)}</span>}
+              {item.bottleMl > 0 && <small className="outlet-transfer-ml">{item.bottleMl} ml</small>}
+            </span>,
+            formatPackBreakdown(item.bottles, item.packSize, tr)],
         })))} />}
       {tab === 'Stock' && stockView === 'history' && <Table headers={['Received at', 'Transfer', 'Product', 'Bottles received']}
         empty={<EmptyState title={tr('No stock received yet')} />}
@@ -1080,10 +1584,11 @@ export default function Outlets({ api, Dialog, outlet, outletTab, onBillCreated,
     </Dialog>}
     {editor && editor.type !== 'view' && <Dialog title={editorTitles[editor.type]}
       className={`outlet-dialog${creatingBill ? ' sales-bill-dialog' :
-        ['create', 'edit'].includes(editor.type) ? ' outlet-profile-dialog' : ''}`}
+        editor.type === 'dispatch' ? ' outlet-dispatch-dialog' :
+          ['create', 'edit'].includes(editor.type) ? ' outlet-profile-dialog' : ''}`}
       busy={busy} onDismiss={() => setEditor(null)}>
       <form onSubmit={submit}>
-        <fieldset className={`dialog-body outlet-fields${creatingBill ? ' sales-bill-body' : ''}`}
+        <fieldset className={`dialog-body outlet-fields${creatingBill ? ' sales-bill-body' : editor.type === 'dispatch' ? ' dispatch-dialog-body' : ''}`}
           data-editor={editor.type} disabled={busy}>
           {['create', 'edit'].includes(editor.type) && <>
             <div className="outlet-profile-fields">
@@ -1112,41 +1617,60 @@ export default function Outlets({ api, Dialog, outlet, outletTab, onBillCreated,
             </label>
           </>}
           {editor.type === 'delete' && <p>{tr('Delete')} <strong>{editor.record.name}</strong>? {tr('This ends active sessions and removes the outlet from new dispatches. Stock, transfer and billing history stays available in reports.')}</p>}
-          {editor.type === 'dispatch' && <>
-            <Dropdown label={tr('Outlet')} placeholder={tr('Select an outlet')} value={dispatchOutletId} disabled={busy}
-              options={activeOutlets.map((item) => ({ value: item.id, label: item.name }))}
-              onChange={setDispatchOutletId} />
-            {driver === '__new__' ? <>
-              <div className="contact-name-entry">
-                <label>{tr('Driver name')}
-                  <span className="dropdown-control">
-                    <input required maxLength={120} autoComplete="off" placeholder={tr('Enter driver name')}
-                      value={newDriver.name} onChange={(event) => setNewDriver((current) => ({ ...current, name: event.target.value }))} />
-                    <button type="button" className="dropdown-clear" aria-label={tr('Back to saved drivers')}
-                      title={tr('Back to saved drivers')} onClick={() => setDriver('')}>&times;</button>
-                  </span>
-                </label>
+          {editor.type === 'dispatch' && <section className="dispatch-card" aria-labelledby="dispatch-details-heading">
+            <div className="dispatch-card-head">
+              <div className="dispatch-section-title">
+                <span className="dispatch-step-badge" aria-hidden="true">1</span>
+                <h3 id="dispatch-details-heading">{tr('Destination & driver')}</h3>
               </div>
-              <MobileNumberField value={newDriver.number}
-                onChange={(number) => setNewDriver((current) => ({ ...current, number }))} />
-            </> : <Dropdown label={tr('Driver')} value={driver} disabled={busy} onChange={setDriver}
-              placeholder={data.drivers.length ? tr('Select a saved driver') : tr('Select or add a driver')}
-              options={[...data.drivers.map((item) => ({
-                value: item.id, label: item.name + ' · ' + item.vehicle,
-              })), { value: '__new__', label: tr('+ New driver') }]} />}
-            <label>{tr('Vehicle number')}<input key={driver} name="vehicle" required maxLength={40}
-              defaultValue={data.drivers.find((item) => item.id === driver)?.vehicle ?? ''} /></label>
-          </>}
+            </div>
+            <div className="dispatch-meta-grid">
+              <Dropdown label={tr('Outlet')} placeholder={tr('Select an outlet')} value={dispatchOutletId} disabled={busy}
+                options={activeOutlets.map((item) => ({ value: item.id, label: item.name }))}
+                onChange={setDispatchOutletId} />
+              {driver === '__new__' ? <>
+                <div className="contact-name-entry">
+                  <label>{tr('Driver name')}
+                    <span className="dropdown-control">
+                      <input required maxLength={120} autoComplete="off" placeholder={tr('Enter driver name')}
+                        value={newDriver.name} onChange={(event) => setNewDriver((current) => ({ ...current, name: event.target.value }))} />
+                      <button type="button" className="dropdown-clear" aria-label={tr('Back to saved drivers')}
+                        title={tr('Back to saved drivers')} onClick={() => setDriver('')}>&times;</button>
+                    </span>
+                  </label>
+                </div>
+                <MobileNumberField value={newDriver.number}
+                  onChange={(number) => setNewDriver((current) => ({ ...current, number }))} />
+              </> : <Dropdown label={tr('Driver')} value={driver} disabled={busy} onChange={setDriver}
+                placeholder={data.drivers.length ? tr('Select a saved driver') : tr('Select or add a driver')}
+                options={[...data.drivers.map((item) => ({
+                  value: item.id, label: item.name + ' · ' + item.vehicle,
+                })), { value: '__new__', label: tr('+ New driver') }]} />}
+              <label>{tr('Vehicle number')}<input key={driver} name="vehicle" required maxLength={40} placeholder="GJ-05-XX-0000"
+                defaultValue={data.drivers.find((item) => item.id === driver)?.vehicle ?? ''} /></label>
+            </div>
+          </section>}
           {editor.type === 'bill-edit' && billCustomerFields}
           {editor.type === 'bill-delete' && <p>{tr('Delete bill')} <strong>{editor.record.number}</strong>? {tr('Its bottles will return to outlet stock.')}</p>}
           {['dispatch', 'bill-edit'].includes(editor.type) && <ProductLines lines={lines} setLines={setLines}
             products={editorProducts} prices={outlet ? data.bottlePrices : null} busy={busy} dispatch={editor.type === 'dispatch'} />}
           {creatingBill && <div className="sales-bill-workspace">
             <div className="sales-bill-main">
-              <section className="sales-bill-section" aria-labelledby="outlet-bill-customer-heading">
-                <h3 id="outlet-bill-customer-heading">{tr('Customer & payment')}</h3>
+              <section className="sales-bill-section sales-card-section" aria-labelledby="outlet-bill-customer-heading">
+                <div className="sales-section-head">
+                  <span className="sales-step-badge" aria-hidden="true">1</span>
+                  <h3 id="outlet-bill-customer-heading">{tr('Customer details')}</h3>
+                </div>
                 <div className="sales-fields outlet-bill-fields">
                   {billCustomerFields}
+                </div>
+              </section>
+              <section className="sales-bill-section sales-card-section" aria-labelledby="outlet-bill-payment-heading">
+                <div className="sales-section-head">
+                  <span className="sales-step-badge" aria-hidden="true">2</span>
+                  <h3 id="outlet-bill-payment-heading">{tr('Payment')}</h3>
+                </div>
+                <div className="sales-fields outlet-bill-fields">
                   <Dropdown label={tr('Payment')} value={editor.payment} disabled={busy}
                     options={[{ value: 'Paid', label: tr('Pay now') }, { value: 'Credit', label: tr('On credit') }]}
                     onChange={(payment) => setEditor((current) => ({ ...current, payment }))} />
@@ -1155,16 +1679,23 @@ export default function Outlets({ api, Dialog, outlet, outletTab, onBillCreated,
                 </div>
               </section>
               <ProductLines lines={lines} setLines={setLines} products={editorProducts}
-                prices={data.bottlePrices} busy={busy} createBill />
+                prices={data.bottlePrices} busy={busy} createBill billType={billType} onSelectFlavour={handleOutletSelectFlavour} />
             </div>
-            <OutletBillSummary lines={lines} products={editorProducts} prices={data.bottlePrices} taxes={data.bottleTaxes} />
+            <OutletBillSummary lines={lines} products={editorProducts} billType={billType}
+              setBillType={setBillType} billDiscount={billDiscount} setBillDiscount={setBillDiscount} busy={busy} />
           </div>}
           {editor.type === 'receipt' && editor.record.lines.map((line) => {
             const entry = received[line.flavourId];
             const shortage = entry.received !== '' && Number(entry.received) < line.bottles;
             const update = (field, value) => setReceived({ ...received, [line.flavourId]: { ...entry, [field]: value } });
             return <fieldset key={line.flavourId} className="outlet-lines">
-              <legend>{line.name} · {line.bottles} {tr('sent')}</legend>
+              <legend>
+                {line.name}
+                {line.machine ? ` · ${tr(line.machine)}` : ''}
+                {line.bottleMl ? ` · ${line.bottleMl} ml` : ''}
+                {' · '}
+                {formatPackBreakdown(line.bottles, line.packSize, tr)} {tr('sent')}
+              </legend>
               <label>{tr('Bottles received')}<input type="number" min="0" max={line.bottles} step="1" required
                 value={entry.received} onChange={(event) => update('received', event.target.value)} /></label>
               {shortage && <>
@@ -1258,6 +1789,29 @@ export default function Outlets({ api, Dialog, outlet, outletTab, onBillCreated,
           {formError && <p className="error" role="alert">{translateMessage(formError)}</p>}
         </fieldset>
         <footer className="dialog-footer actions">
+          {creatingBill && (() => {
+            const totalBottles = lines.reduce((sum, line) => {
+              const prod = editorProducts.find((item) => item.flavourId === line.flavourId);
+              if (!prod) return sum;
+              const pack = Number(prod.packSize) || 1;
+              const b = outletQty(line.boxes), l = outletQty(line.loose);
+              return sum + (b > 0 ? b * pack : 0) + (l > 0 ? l : 0);
+            }, 0);
+            return <span className="dispatch-footer-meta">
+              {lines.length} {tr(lines.length === 1 ? 'item' : 'items')} · {count.format(totalBottles)} {tr(totalBottles === 1 ? 'bottle' : 'bottles')}
+            </span>;
+          })()}
+          {editor.type === 'dispatch' && (() => {
+            const totalBottles = lines.reduce((sum, line) => {
+              const prod = editorProducts.find((item) => item.flavourId === line.flavourId);
+              const mult = bottleMultiplier(line.unit, prod);
+              const qty = Number(line.quantity) || 0;
+              return sum + (prod && mult && qty > 0 ? qty * mult : 0);
+            }, 0);
+            return <span className="dispatch-footer-meta">
+              {lines.length} {tr(lines.length === 1 ? 'product' : 'products')} · {count.format(totalBottles)} {tr(totalBottles === 1 ? 'bottle' : 'bottles')}
+            </span>;
+          })()}
           <button type="button" disabled={busy} onClick={() => setEditor(null)}>{tr('Cancel')}</button>
           {['delete', 'bill-delete', 'collection-delete', 'return-delete'].includes(editor.type) ? <IconActionButton action="delete" type="submit" label={editorTitles[editor.type]} disabled={busy} aria-busy={busy} /> : <button type="submit" className="primary"
             disabled={busy || ((['collection', 'collection-edit'].includes(editor.type) || (editor.type === 'bill' && editor.payment === 'Paid')) && !data.accounts.length)}>
@@ -1280,23 +1834,37 @@ export default function Outlets({ api, Dialog, outlet, outletTab, onBillCreated,
       <div className="dialog-body"><article className="sales-invoice outlet-invoice">
         <header>
           <div className="sales-invoice-brand"><img src={logoSource} alt="" /><strong>{companyName}</strong></div>
-          <div><h2>{branding?.invoiceTitle || tr('Sales invoice')} {invoice.number}</h2><span>{date(invoice.date)}</span></div>
+          <div><h2>{(invoice.billType ? tr(outletBillTypes[invoice.billType]) : '') || branding?.invoiceTitle || tr('Sales invoice')} {invoice.number}</h2><span>{date(invoice.date)}</span></div>
         </header>
         {(branding?.address || branding?.gst) && <div className="sales-invoice-meta">
           <div>{branding.address}</div>{branding.gst && <div>{tr('Seller GSTIN')} {branding.gst}</div>}
         </div>}
         <div className="sales-invoice-meta">
-          <div><strong>{tr('Customer')} · {invoice.customer}</strong></div>
+          <div><strong>{invoice.customer}</strong>
+            {invoice.customerAddress && <div>{invoice.customerAddress}</div>}
+            {invoice.customerNumber && <div>{invoice.customerNumber}</div>}
+            {invoice.customerGst && <div>GSTIN {invoice.customerGst}</div>}</div>
           <div><strong>{invoice.outletName}</strong></div>
         </div>
-        <Table headers={['Product', 'HSN', 'Bottles', 'Taxable', 'GST', 'Total']}
-          rows={invoice.lines.map((line) => ({ id: line.flavourId, cells: [
-            line.name, line.hsn || '—', line.bottles, money(line.taxable),
-            `${Number(((line.gstRate ?? 0) / 100).toFixed(2))}% · ${money(line.gst)}`, money(line.total),
+        <Table headers={['Product', ...(invoice.billType !== 'No GST' ? ['HSN'] : []), 'Quantity', 'Rate', ...(invoice.billType !== 'No GST' ? ['GST'] : []), 'Total']}
+          rows={invoice.lines.map((line, index) => ({ id: `${line.flavourId}-${index}`, cells: [
+            <>{line.name}{(line.machine || line.bottleMl > 0) && <small className="flavour-row-meta">
+              {[line.machine ? tr(line.machine) : '', line.bottleMl ? `${line.bottleMl} ml` : ''].filter(Boolean).join(' · ')}
+            </small>}</>,
+            ...(invoice.billType !== 'No GST' ? [line.hsn || '—'] : []),
+            line.unit === 'Box' && line.quantity
+              ? <>{line.quantity} {tr('Box')}<small className="flavour-row-meta">{line.bottles} {tr('bottles')}</small></>
+              : `${line.quantity ?? line.bottles} ${tr(line.unit ?? 'Bottle')}`,
+            money(line.rate ?? line.price ?? Math.round((line.total ?? 0) / Math.max(1, line.bottles))),
+            ...(invoice.billType !== 'No GST' ? [`${Number(((line.gstRate ?? 0) / 100).toFixed(2))}% · ${money(line.gst)}`] : []),
+            money(line.total),
           ] }))} />
         <dl className="outlet-totals">
-          <div><dt>{tr('Before GST')}</dt><dd>{money(invoiceTaxable)}</dd></div>
-          <div><dt>{tr('GST')}</dt><dd>{money(invoiceGst)}</dd></div>
+          {invoice.billDiscount > 0 && <div><dt>{tr('Bill discount')}</dt><dd>{money(invoice.billDiscount)}</dd></div>}
+          {invoice.billType !== 'No GST' && <>
+            <div><dt>{tr('Before GST')}</dt><dd>{money(invoiceTaxable)}</dd></div>
+            <div><dt>{tr('GST')}</dt><dd>{money(invoiceGst)}</dd></div>
+          </>}
           <div><dt>{tr('Original total')}</dt><dd>{money(invoice.total)}</dd></div>
           {invoice.returnedTotal > 0 && <div><dt>{tr('Returned')}</dt><dd>{money(invoice.returnedTotal)}</dd></div>}
           {invoice.returnedTotal > 0 && <div><dt>{tr('Net total')}</dt><dd>{money(invoice.netTotal ?? invoice.total)}</dd></div>}

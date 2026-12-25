@@ -142,7 +142,7 @@ function Ledger({ api, party, onClose }) {
           onChange={(event) => change('paid', event.target.checked)} /> {tr('Paid in full')}</label>}
         {(entry.type === 'Payment' || (entry.type === 'Bill' && entry.paid)) &&
           <Dropdown label={tr('Payment account')} value={entry.accountId} disabled={busy || !ledger?.accounts?.length}
-            placeholder={ledger?.accounts?.length ? tr('Select account') : tr('Add an account in Income, Expense & Accounts')}
+            placeholder={ledger?.accounts?.length ? tr('Select account') : tr('Add an account in Finance')}
             options={(ledger?.accounts ?? []).map(({ id, name }) => ({ value: id, label: name }))}
             onChange={(value) => change('accountId', value)} />}
       </MasterDialog>}

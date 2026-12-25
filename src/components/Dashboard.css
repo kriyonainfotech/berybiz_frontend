@@ -1,15 +1,13 @@
 ﻿.factory-dashboard {
   container: factory-dashboard / inline-size;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) min(100%, 1420px) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   row-gap: 1.4rem;
-  width: 100%;
+  width: min(100%, 1420px);
+  justify-self: center;
   min-width: 0;
   color: #19243c;
 }
-
-.factory-dashboard > * { grid-column: 2; }
-.factory-dashboard > .team-banner { grid-column: 1 / -1; }
 
 .dashboard-section-heading,
 .dashboard-widget-heading,
@@ -29,27 +27,43 @@
 }
 .factory-dashboard .dashboard-task-link[data-warning] { border-color: #ebd7b5; background: #fff8ec; color: #80500e; }
 
-.dashboard-alerts { display: flex; align-items: center; flex-wrap: wrap; gap: .45rem; }
-.dashboard-alerts button {
-  display: inline-flex;
-  align-items: center;
-  gap: .55rem;
-  min-height: 34px;
-  padding: .32rem .62rem;
-  border-color: #ebd7b5;
-  background: #fff8ec;
-  color: #80500e;
+.dashboard-alerts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  gap: .75rem;
+}
+.task-toast {
+  display: flex;
+  min-width: 0;
+  padding: .35rem;
+  background: #fff;
+  border: 1px solid #f2d6d9;
+  border-inline-start: 4px solid #b12b43;
+  border-radius: 12px;
+  box-shadow: 0 3px 10px #18173315;
+}
+.task-toast:only-child { max-width: 24rem; }
+.task-toast button { border: 0; background: transparent; }
+.task-toast button:first-child {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  align-items: start;
+  flex: 1;
+  min-width: 0;
+  gap: .25rem;
+  padding: .55rem;
   text-align: left;
-  font-size: .84rem;
+  overflow-wrap: anywhere;
 }
-.dashboard-alerts button::before {
-  content: '';
-  width: .45rem;
-  height: .45rem;
-  flex: none;
-  border-radius: 50%;
-  background: #a46414;
+.task-toast strong { color: #9c2033; }
+.task-toast small { color: #4736bc; }
+.task-toast button:last-child { align-self: start; padding: .35rem .65rem; font-size: 1.2rem; }
+
+.task-toast[data-warning="true"] {
+  border-color: #ebd7b5;
+  border-inline-start-color: #a46414;
 }
+.task-toast[data-warning="true"] strong { color: #80500e; }
 
 .dashboard-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .75rem; }
 .factory-dashboard .dashboard-kpi {

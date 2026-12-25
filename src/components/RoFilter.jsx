@@ -1,5 +1,6 @@
 import { IconActionButton } from './MaterialActions.jsx';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { ServicePage, ServiceFields } from './ServicePage.jsx';
 import PageHeader from './PageHeader.jsx';
 import Dropdown from './Dropdown.jsx';
 import ExpiryCalendar from './ExpiryCalendar.jsx';
@@ -84,6 +85,16 @@ export function CameraCapture({ photo, onPhoto, disabled, label = 'Live photo', 
   </section>;
 }
 
+const readingRanges = {
+  tds: { min: 50, max: 60, digits: 0 },
+  ph: { min: 6.3, max: 7.0, digits: 1 },
+};
+
+function readingState(value, { min, max }) {
+  if (value === '') return 'empty';
+  return Number(value) < min || Number(value) > max ? 'invalid' : 'valid';
+}
+
 export function ReportForm({ slot, date, busy, error, onSave, onClose, submitLabel = 'Submit report' }) {
   const { tr, lang, translateMessage } = useLanguage();
   const [form, setForm] = useState({ pressure: '', tds: '', ph: '', mineralDosing: '', remarks: '' });
@@ -91,8 +102,11 @@ export function ReportForm({ slot, date, busy, error, onSave, onClose, submitLab
   const [localError, setLocalError] = useState('');
   const attempt = useRef(null);
   const change = (field, value) => setForm((previous) => ({ ...previous, [field]: value }));
-  const outOfRange = (form.tds !== '' && (Number(form.tds) < 50 || Number(form.tds) > 60)) ||
-    (form.ph !== '' && (Number(form.ph) < 6.5 || Number(form.ph) > 7.5));
+  const states = {
+    tds: readingState(form.tds, readingRanges.tds),
+    ph: readingState(form.ph, readingRanges.ph),
+  };
+  const outOfRange = states.tds === 'invalid' || states.ph === 'invalid';
 
   function submit(event) {
     event.preventDefault();
@@ -107,16 +121,27 @@ export function ReportForm({ slot, date, busy, error, onSave, onClose, submitLab
   }
 
   return <form onSubmit={submit}>
-    <div className="dialog-body ro-form">
-      {slot && <p className="muted">{tr(slot.label)} · {translateShiftLabel(lang, slotHours(slot))} IST</p>}
+    <div className="dialog-body ro-form ro-reading-form">
+      {slot && <div className="ro-reading-slot">
+        <strong>{tr(slot.label)}</strong>
+        <span>{translateShiftLabel(lang, slotHours(slot))} IST</span>
+        <time dateTime={date}>{formatMaterialDate(date)}</time>
+      </div>}
       {(localError || error) && <p className="error" role="alert">{localError ? tr(localError) : translateMessage(error)}</p>}
       <fieldset className="ro-fields" disabled={busy}>
-        <label>{tr('Pressure (bar)')}<input autoFocus required={!outOfRange} type="number" min="0" max="1000000" step="any" value={form.pressure} onChange={(e) => change('pressure', e.target.value)} /></label>
-        <label>{tr('TDS')}<input required type="number" min="0" max="1000000" step="any" value={form.tds} onChange={(e) => change('tds', e.target.value)} />
-          <small className="muted">{tr('Required range 50–60')}</small></label>
-        <label>{tr('pH')}<input required type="number" min="0" max="1000000" step="any" value={form.ph} onChange={(e) => change('ph', e.target.value)} />
-          <small className="muted">{tr('Required range 6.5–7.5 · Ideal 7.0')}</small></label>
-        <label>{tr('Mineral dosing')}<input required={!outOfRange} type="number" min="0" max="1000000" step="any" value={form.mineralDosing} onChange={(e) => change('mineralDosing', e.target.value)} /></label>
+        {Object.entries(readingRanges).map(([field, { min, max, digits }]) => (
+          <label key={field} className="ro-reading-limit" data-state={states[field]}>
+            <span>{tr(field === 'ph' ? 'pH' : 'TDS')}</span>
+            <input required type="number" inputMode="decimal" min={min} max={max} step="any"
+              aria-invalid={states[field] === 'invalid'} value={form[field]} onChange={(e) => change(field, e.target.value)} />
+            <small>
+              <span>{tr('Required range')} {min.toFixed(digits)}–{max.toFixed(digits)}</span>
+              {states[field] !== 'empty' && <strong>{tr(states[field] === 'valid' ? 'In range' : 'Out of range')}</strong>}
+            </small>
+          </label>
+        ))}
+        <label>{tr('Pressure (bar)')}<input required type="number" inputMode="decimal" min="0" max="1000000" step="any" value={form.pressure} onChange={(e) => change('pressure', e.target.value)} /></label>
+        <label>{tr('Mineral dosing')}<input required type="number" inputMode="decimal" min="0" max="1000000" step="any" value={form.mineralDosing} onChange={(e) => change('mineralDosing', e.target.value)} /></label>
       </fieldset>
       {outOfRange && <p className="error" role="status">{tr('Reading is out of range. Notify the admin to record the failed reading.')}</p>}
       {!outOfRange && <CameraCapture photo={photo} onPhoto={setPhoto} disabled={busy} />}
@@ -124,7 +149,7 @@ export function ReportForm({ slot, date, busy, error, onSave, onClose, submitLab
     </div>
     <div className="dialog-footer actions">
       <button type="button" disabled={busy} onClick={onClose}>{tr('Cancel')}</button>
-      {!outOfRange && <button className="primary" type="submit" disabled={busy}>{busy ? tr('Saving...') : tr(submitLabel)}</button>}
+      <button className="primary" type="submit" disabled={busy || outOfRange}>{busy ? tr('Saving...') : tr(submitLabel)}</button>
     </div>
   </form>;
 }
@@ -154,31 +179,21 @@ function PlantForm({ action, busy, error, onSave, onClose }) {
   </form>;
 }
 
-export function FilterForm({ task, editing, report, today, busy, error, onSave, onClose, onConfirm }) {
+function ReportRemarks({ report, busy, error, onSave, onClose }) {
   const { tr, translateMessage } = useLanguage();
-  const [remarks, setRemarks] = useState(task.remarks ?? '');
-  const [nextDueDate, setNextDueDate] = useState(task.nextDueDate);
-  const minDate = editing && task.date >= today
-    ? new Date(Date.parse(task.date + 'T00:00:00Z') + 86400000).toISOString().slice(0, 10) : today;
+  const [remarks, setRemarks] = useState(report.remarks ?? '');
   return <form onSubmit={(event) => {
     event.preventDefault();
-    if (onConfirm) onConfirm(remarks);
-    else if (report) onSave('reports/' + encodeURIComponent(task._id) + '/remarks', { remarks }, 'PATCH');
-    else if (editing) onSave('filter-check/' + encodeURIComponent(task.id) + '/remarks',
-      { remarks, ...(nextDueDate !== task.nextDueDate && { nextDueDate }) }, 'PATCH');
-    else onSave('filter-check', { taskId: task.id, remarks });
+    onSave('reports/' + encodeURIComponent(report._id) + '/remarks', { remarks }, 'PATCH');
   }}>
     <div className="dialog-body ro-form">
       {error && <p className="error" role="alert">{translateMessage(error)}</p>}
-      {!editing && !report && <p>{tr('Confirm that you checked the white cartridge.')}</p>}
-      {editing && task.nextDueDate && <ExpiryCalendar label={tr('Next check date')} value={nextDueDate} min={minDate}
-        todayValue={today} required disabled={busy} onChange={setNextDueDate} />}
       <label>{tr('Remarks (optional)')}<textarea autoFocus maxLength={500} rows={3} disabled={busy}
         value={remarks} onChange={(event) => setRemarks(event.target.value)} /></label>
     </div>
     <div className="dialog-footer actions">
       <button type="button" disabled={busy} onClick={onClose}>{tr('Cancel')}</button>
-      <button className="primary" type="submit" disabled={busy}>{busy ? tr('Saving...') : tr(editing || report ? 'Save changes' : 'Confirm check')}</button>
+      <button className="primary" type="submit" disabled={busy}>{busy ? tr('Saving...') : tr('Save changes')}</button>
     </div>
   </form>;
 }
@@ -196,19 +211,121 @@ function ReportDetails({ report }) {
   </div>;
 }
 
+const serviceLabels = { cartridge: 'Cartridge', membrane: 'Membrane', dosing: 'Dosing' };
+const serviceComponents = new Set(Object.keys(serviceLabels));
+
+function ServiceForm({ record, completes, today, busy, error, onSave, onClose, onMarkDone, options, subjectName }) {
+  const { tr, translateMessage } = useLanguage();
+  const [component, setComponent] = useState(completes?.component ?? record?.component ?? 'cartridge');
+  const [serviceDates, setServiceDates] = useState({
+    serviceDate: record?.serviceDate ?? today, nextServiceDate: record?.nextServiceDate ?? '',
+  });
+  const id = useRef(record?._id ?? crypto.randomUUID());
+  const nextMinimum = new Date(Date.parse(serviceDates.serviceDate) + 86400000).toISOString().slice(0, 10);
+
+  function submit(event) {
+    event.preventDefault();
+    const values = new FormData(event.currentTarget);
+    const body = {
+      id: id.current, component, ...serviceDates, cost: Number(values.get('cost')),
+      description: values.get('description'), vendor: values.get('vendor'), version: record?.version,
+      ...(completes && { completesServiceId: completes._id, completesVersion: completes.version }),
+    };
+    onSave(record?._id ? 'services/' + record._id : 'services', body, record?._id ? 'PATCH' : 'POST');
+  }
+
+  return <form onSubmit={submit}>
+    <div className="dialog-body production-form">
+      <ServiceFields record={record ?? { vendor: completes?.vendor }} completes={completes} selection={component}
+        onSelect={setComponent} options={options} subjectName={subjectName} subjectKey="component" subjectLabel="Component"
+        placeholder="Component" example="" requireDescription={!record?._id || Boolean(record.description)}
+        serviceDates={serviceDates} setServiceDates={setServiceDates} today={today} busy={busy}
+        minDate="2020-01-01" maxDate={today} nextMinimum={nextMinimum} />
+      {error && <p role="alert" className="error">{translateMessage(error)}</p>}
+    </div>
+    <div className="dialog-footer actions">
+      <button type="button" disabled={busy} onClick={onClose}>{tr('Cancel')}</button>
+      {completes && <button type="button" disabled={busy} onClick={() => onMarkDone(completes, true)}>{tr('Mark done only')}</button>}
+      <button className="primary" type="submit" disabled={busy}>
+        {tr(busy ? 'Saving...' : completes ? 'Save & mark done' : 'Save')}
+      </button>
+    </div>
+  </form>;
+}
+
+function ServiceSummary({ services, today, onAdd }) {
+  const { tr } = useLanguage();
+  return <section className="card production-machine ro-summary-card">
+    <div className="heading production-machine-heading">
+      <h2>{tr('RO service')}</h2>
+      {onAdd && <button type="button" className="primary" onClick={onAdd}>{tr('Add service')}</button>}
+    </div>
+    <div className="ro-service-summary">
+      <span>{tr('Component')}</span><span>{tr('Last service')}</span><span>{tr('Next service')}</span>
+      {Object.entries(serviceLabels).map(([component, label]) => {
+        const latest = services.find((entry) => entry.component === component);
+        const due = latest?.nextServiceDone ? null : latest?.nextServiceDate;
+        return <div key={component}>
+          <strong>{tr(label)}</strong>
+          <span>{formatMaterialDate(latest?.serviceDate)}</span>
+          <span>{formatMaterialDate(due)}
+            {due && due <= today && <small className="danger">{tr(due < today ? 'Overdue' : 'Due today')}</small>}
+          </span>
+        </div>;
+      })}
+    </div>
+  </section>;
+}
+
+export function currentCartridgeCheck(tasks, filter, today, canEdit) {
+  const checks = tasks.filter((task) => task.kind === 'RO cartridge check');
+  const pending = checks.find((task) => task.status !== 'Done');
+  if (pending) return pending;
+  if (filter?.dueDate && !filter.managedInTasks) {
+    const dueDate = filter.dueDate;
+    return {
+      id: filter.task?.id, dueDate, legacy: true, assignee: 'RO team',
+      displayStatus: dueDate < today ? 'Overdue' : dueDate === today ? 'Due today' : 'Upcoming',
+      canUpdate: canEdit && Boolean(filter.task) && dueDate <= today,
+    };
+  }
+  return checks.at(-1);
+}
+
+function CartridgeTask({ task, today, busy, onConfirm }) {
+  const { tr } = useLanguage();
+  const status = task?.displayStatus;
+  const badge = { Done: 'completed', Overdue: 'stopped', 'Due today': 'paused', Pending: 'paused' }[status] ?? '';
+  return <div className="ro-cartridge-task">
+    <div className="ro-summary-title">
+      <strong>{tr('Cartridge check')}</strong>
+      {task && <span className={'pill production-status ' + badge}>{tr(status)}</span>}
+    </div>
+    {task ? <div className="ro-cartridge-details">
+      <span>{tr('Due date')} <strong>{formatMaterialDate(task.dueDate)}{task.dueTime && ' · ' + task.dueTime + ' IST'}</strong></span>
+      <span>{tr('Assignee')} <strong>{task.legacy ? tr(task.assignee) : task.assignee}</strong></span>
+    </div> : <p className="muted">{tr('No cartridge check assigned.')}</p>}
+    {task?.canUpdate && task.dueDate <= today && status !== 'Done' &&
+      <button type="button" className="primary" disabled={busy} onClick={onConfirm}>{tr('Confirm check')}</button>}
+  </div>;
+}
+
 export default function RoFilter({ api, Dialog, admin, actions, onOpenTasks, embedded = false, useAssignedReports = false }) {
   const { tr, lang, translateMessage } = useLanguage();
   const [date, setDate] = useState('');
+  const [serviceComponent, setServiceComponent] = useState('all');
+  const [serviceDateFilter, setServiceDateFilter] = useState('');
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [formError, setFormError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [dialog, setDialog] = useState(null);
-  const [assignedReport, setAssignedReport] = useState(null);
+  const [assignments, setAssignments] = useState(null);
   const [assignmentError, setAssignmentError] = useState('');
   const tabKey = admin ? 'ro-tab' : 'team-ro-tab';
-  const [savedTab, setTab] = useState(() => readView(tabKey, admin ? ['reports', 'timeline', 'checks', 'alerts'] : ['reports', 'timeline', 'checks'], 'reports'));
+  const tabs = [['reports', admin ? 'Daily RO reports' : 'Water readings'], ['services', 'Service history']];
+  const [savedTab, setTab] = useState(() => readView(tabKey, tabs.map(([id]) => id), 'reports'));
   const tab = embedded ? 'reports' : savedTab;
   const sequence = useRef(0);
   const canCreate = admin || actions.includes('create');
@@ -216,61 +333,89 @@ export default function RoFilter({ api, Dialog, admin, actions, onOpenTasks, emb
   const refresh = useCallback(async () => {
     const revision = ++sequence.current;
     try {
-      const next = await api('ro-filter' + (date ? '?' + new URLSearchParams({ date }) : ''));
+      const query = new URLSearchParams();
+      if (date) query.set('date', date);
+      if (!embedded) query.set('services', '1');
+      const next = await api('ro-filter' + (query.size ? '?' + query : ''));
       if (revision === sequence.current) { setData(next); setError(''); }
     } catch (failure) {
       if (revision === sequence.current) setError(failure.message);
     }
-  }, [api, date]);
+  }, [api, date, embedded]);
   useEffect(() => {
     refresh();
     const timer = setInterval(refresh, 30000);
     return () => { clearInterval(timer); sequence.current += 1; };
   }, [refresh]);
 
-  const reportingDay = data?.date;
-  const assignmentDay = useAssignedReports && reportingDay === data?.today ? reportingDay : undefined;
-  useEffect(() => {
-    if (!assignmentDay) return;
-    let active = true;
-    async function loadAssignment() {
-      try {
-        const result = await api('tasks?' + new URLSearchParams({ month: assignmentDay.slice(0, 7) }));
-        if (!active) return;
-        setAssignedReport(result.dailyRoReports ? result.tasks.find((task) => task.kind === 'Daily RO reporting' &&
-          task.dueDate === assignmentDay && task.canUpdate && task.status !== 'Done' && task.version) ?? null : null);
-        setAssignmentError('');
-      } catch (failure) {
-        if (active) setAssignmentError(failure.message);
-      }
+  const assignmentDay = useAssignedReports && data?.date === data?.today ? data?.today : undefined;
+  const taskMonth = onOpenTasks && data?.today?.slice(0, 7);
+  const taskRevision = useRef(0);
+  const loadAssignment = useCallback(async () => {
+    if (!taskMonth) return;
+    const revision = ++taskRevision.current;
+    try {
+      const result = await api('tasks?' + new URLSearchParams({ month: taskMonth }));
+      if (revision !== taskRevision.current) return;
+      setAssignments(result);
+      setAssignmentError('');
+    } catch (failure) {
+      if (revision === taskRevision.current) setAssignmentError(failure.message);
     }
+  }, [api, taskMonth]);
+  useEffect(() => {
+    if (!taskMonth) return;
     loadAssignment();
     const timer = setInterval(loadAssignment, 30000);
-    return () => { active = false; clearInterval(timer); };
-  }, [api, assignmentDay]);
+    return () => { taskRevision.current += 1; clearInterval(timer); };
+  }, [loadAssignment, taskMonth]);
 
-  const reportTask = assignmentDay && assignedReport?.dueDate === assignmentDay ? assignedReport : null;
+  const reportTask = assignmentDay && assignments?.dailyRoReports && assignments.tasks.find((task) =>
+    task.kind === 'Daily RO reporting' && task.dueDate === assignmentDay && task.canUpdate && task.status !== 'Done' && task.version);
+  const cartridge = assignments && currentCartridgeCheck(assignments.tasks, data?.filter, data?.today, canEdit);
   const reportTaskPath = reportTask && 'tasks/' + encodeURIComponent(reportTask.id);
 
   function open(type, item) { setFormError(''); setDialog({ type, item, date: data.date }); }
   const close = () => setDialog(null);
+  function changeTab(id) {
+    setTab(id);
+    saveView(tabKey, id);
+  }
+  function toggleService(entry, done) {
+    return save('services/' + entry._id + '/next-done', { done, version: entry.version }, 'PATCH');
+  }
+
   async function save(path, body, method = 'POST') {
     setBusy(true);
     setFormError('');
     setNotice('');
     try {
-      if (path === 'reports' && reportTaskPath && dialog.date === reportTask.dueDate) {
+      if (dialog?.type === 'cartridge' && !dialog.item.legacy) {
+        const { id, version } = dialog.item;
+        await api('tasks/' + encodeURIComponent(id) + '/progress', 'PATCH', { ...body, status: 'Done', version });
+      } else if (path === 'reports' && reportTaskPath && dialog?.date === reportTask.dueDate) {
         await api(reportTaskPath + '/ro-reports', method, { ...body, version: reportTask.version });
       } else {
         await api('ro-filter/' + path, method, body);
       }
       close();
-      setNotice(method === 'PATCH' ? (path.startsWith('reports/') ? 'Report remarks updated.' : 'Cartridge check updated.') :
-        path === 'reports' ? 'RO report submitted.' : path === 'plant' ? 'RO plant log updated.' : 'Cartridge check recorded.');
+      if (dialog?.type === 'cartridge') {
+        setNotice('Cartridge check recorded.');
+        await loadAssignment();
+      } else if (path.startsWith('services')) {
+        changeTab('services');
+        if (path.endsWith('/next-done')) setNotice(body.done ? 'Next service marked done.' : 'Next service marked pending.');
+        else if (method === 'DELETE') setNotice('Service record deleted.');
+        else if (body.completesServiceId) setNotice('Service logged and due task marked done.');
+        else setNotice(method === 'PATCH' ? 'Service record updated.' : 'Service record added.');
+      } else {
+        setNotice(method === 'PATCH' ? 'Report remarks updated.' : path === 'reports' ? 'RO report submitted.' : 'RO plant log updated.');
+      }
       await refresh();
     } catch (failure) {
-      setFormError(failure.message);
       await refresh();
+      if (dialog) setFormError(failure.message);
+      else setError(failure.message);
     } finally { setBusy(false); }
   }
 
@@ -279,7 +424,7 @@ export default function RoFilter({ api, Dialog, admin, actions, onOpenTasks, emb
     setAssignmentError('');
     try {
       await api(reportTaskPath + '/progress', 'PATCH', { status: 'Done', version: reportTask.version });
-      setAssignedReport(null);
+      await loadAssignment();
       setNotice('Daily RO task completed.');
     } catch (failure) {
       setAssignmentError(failure.message);
@@ -293,8 +438,14 @@ export default function RoFilter({ api, Dialog, admin, actions, onOpenTasks, emb
   const dailyTimeline = data?.plant.timeline.filter((item) => localDay(item.date) === data.date) ?? [];
   const plantCounts = { start: 0, stop: 0, resume: 0 };
   for (const { action } of dailyTimeline) plantCounts[action] += 1;
-  const titles = { report: 'Record RO reading', view: 'RO report', filter: 'Complete cartridge check',
-    filterRemarks: 'Edit cartridge check', reportRemarks: 'Edit report remarks', plant: dialog?.item ? actionsLabel[dialog.item] + ' RO plant' : '' };
+  const services = data?.services ?? [];
+  const subjectName = (id) => tr(serviceLabels[id]);
+  const serviceOptions = Object.keys(serviceLabels).map((value) => ({ value, label: subjectName(value) }));
+  const titles = { report: 'Record RO reading', view: 'RO report',
+    cartridge: 'Cartridge check',
+    service: dialog?.item?._id ? 'Edit service' : 'Add service',
+    completeService: 'Complete & log service', deleteService: 'Delete service record?',
+    reportRemarks: 'Edit report remarks', plant: dialog?.item ? actionsLabel[dialog.item] + ' RO plant' : '' };
   return <>
     {!embedded && <PageHeader title={tr(admin ? 'RO Filter Reporting' : 'RO Water Checks')} />}
     {error && <p className="error" role="alert">{translateMessage(error)} <button type="button" onClick={refresh}>{tr('Retry')}</button></p>}
@@ -307,14 +458,20 @@ export default function RoFilter({ api, Dialog, admin, actions, onOpenTasks, emb
           <div className="heading production-machine-heading">
             <div className="ro-summary-title"><h2>{tr('RO plant')}</h2>
               <span className={'pill production-status ' + mode}>{tr(plantLabel[mode])}</span></div>
-            {canEdit && <button type="button" className={mode === 'running' ? 'danger' : 'primary'}
-              disabled={busy} onClick={() => open('plant', plantAction)}>{tr(actionsLabel[plantAction] + ' plant')}</button>}
+            <div className="actions">
+              {onOpenTasks && <button type="button" onClick={onOpenTasks}>{tr('Open RO tasks')}</button>}
+              {canEdit && <button type="button" className={mode === 'running' ? 'danger' : 'primary'}
+                disabled={busy} onClick={() => open('plant', plantAction)}>{tr(actionsLabel[plantAction] + ' plant')}</button>}
+            </div>
           </div>
           {data.plant.timeline.length > 0 ? <dl className="ro-summary-details">
             <div><dt>{tr('Last updated')}</dt><dd>{time(data.plant.timeline.at(-1).date)}</dd></div>
             <div><dt>{tr('Operator')}</dt><dd>{data.plant.timeline.at(-1).operator}</dd></div>
           </dl> : <p className="muted">{tr('No plant activity recorded yet.')}</p>}
-          {admin && <div className="ro-activity">
+          {onOpenTasks && (assignmentError ? <p className="error" role="alert">{translateMessage(assignmentError)}</p> :
+            assignments ? <CartridgeTask task={cartridge} today={data.today} busy={busy} onConfirm={() => open('cartridge', cartridge)} /> :
+            <p className="muted" role="status">{tr('Loading tasks...')}</p>)}
+          {admin && dailyTimeline.length > 0 && <div className="ro-activity">
             <p>{tr('Plant activity')} <span>{formatMaterialDate(data.date)}</span></p>
             <dl className="ro-summary-details ro-activity-counts">
               <div><dt>{tr('Start')}</dt><dd>{plantCounts.start}</dd></div>
@@ -323,43 +480,31 @@ export default function RoFilter({ api, Dialog, admin, actions, onOpenTasks, emb
             </dl>
           </div>}
         </section>
-        <section className="card production-machine ro-summary-card">
-          <div className="heading production-machine-heading">
-            <div className="ro-summary-title"><h2>{tr('Cartridge check')}</h2>
-              {data.filter.task && <span className={'pill production-status ' + (data.filter.task.dueDate < data.today ? 'stopped' : 'paused')}>
-                {tr(data.filter.task.dueDate < data.today ? 'Overdue' : 'Due today')}</span>}
-            </div>
-            {canEdit && (onOpenTasks || data.filter.task || data.filter.lastCheck?.id) && <div className="actions">
-              {onOpenTasks && <button type="button" onClick={onOpenTasks}>{tr('Open RO tasks')}</button>}
-              {data.filter.task && <button type="button" className="primary" disabled={busy} onClick={() => open('filter', data.filter.task)}>{tr('Record check')}</button>}
-              {data.filter.lastCheck?.id && <IconActionButton action="edit" label={tr('Edit cartridge check')} disabled={busy}
-                onClick={() => open('filterRemarks', { ...data.filter.lastCheck, nextDueDate: data.filter.managedInTasks ? undefined : data.filter.dueDate })} />}
-            </div>}
-          </div>
-          <p className="muted">{tr('Physical inspection every 7 days.')}</p>
-          <dl className="ro-summary-details">
-            <div><dt>{tr('Last check')}</dt><dd>{data.filter.lastCheck ? formatMaterialDate(data.filter.lastCheck.date) : tr('Not recorded')}</dd>
-              {data.filter.lastCheck && <small className="muted">{data.filter.lastCheck.by}</small>}</div>
-            <div><dt>{tr('Next check')}</dt><dd>{data.filter.managedInTasks ? tr('See Tasks') : formatMaterialDate(data.filter.dueDate)}</dd></div>
-          </dl>
-          {data.filter.lastCheck?.remarks && <p className="ro-filter-remarks"><strong>{tr('Remarks')}</strong> {data.filter.lastCheck.remarks}</p>}
-        </section>
+        <ServiceSummary services={services} today={data.today}
+          onAdd={canEdit ? () => open('service', serviceComponent === 'all' ? undefined : { component: serviceComponent }) : undefined} />
       </div>
       <nav className="team-views ro-views" aria-label={tr('RO reporting views')}>
-        {[['reports', admin ? 'Daily RO reports' : 'Water readings'], ['timeline', 'Plant timeline'], ['checks', 'Cartridge checks'], ...(admin ? [['alerts', 'Quality alerts']] : [])].map(([id, label]) =>
-          <button key={id} type="button" aria-pressed={tab === id} onClick={() => { setTab(id); saveView(tabKey, id); }}>
-            {tr(label)}{id === 'alerts' && data.alerts.length > 0 ? ' (' + data.alerts.length + ')' : ''}
+        {tabs.map(([id, label]) =>
+          <button key={id} type="button" aria-pressed={tab === id} onClick={() => changeTab(id)}>
+            {tr(label)}
           </button>)}
       </nav>
       </>}
+      {tab === 'services' ? <ServicePage services={services} today={data.today} options={serviceOptions}
+        activeIds={serviceComponents} subjectKey="component" subjectLabel="Component" allLabel="All components"
+        subjectName={subjectName} selected={serviceComponent} onSelect={setServiceComponent}
+        serviceDateFilter={serviceDateFilter} setServiceDateFilter={setServiceDateFilter} busy={busy}
+        showActions={canEdit} onEdit={canEdit ? (entry) => open('service', entry) : undefined}
+        onDelete={admin ? (entry) => open('deleteService', entry) : undefined}
+        onComplete={canEdit ? (entry) => open('completeService', entry) : undefined}
+        onReopen={(entry) => toggleService(entry, false)} /> :
       <section className="card production-directory ro-directory">
         <header className="material-stock-heading production-directory-heading">
-          <h2>{tr({ reports: 'Daily RO water-quality readings', timeline: 'RO plant timeline', checks: 'Cartridge check history', alerts: 'Rejected readings' }[tab])}</h2>
+          <h2>{tr('Daily RO water-quality readings')}</h2>
           <ExpiryCalendar label={tr('Reporting date')} value={date || data.today} max={data.today}
             todayValue={data.today} onChange={setDate} />
         </header>
         {tab === 'reports' && !admin && !embedded && <div className="ro-team-reporting">
-          {assignmentDay && assignmentError && <p className="error" role="alert">{translateMessage(assignmentError)}</p>}
           <div className="team-operation-grid ro-team-readings">
           {data.slots.map((slot) => <section className="team-operation-card" key={slot.id}>
             <div className="ro-team-slot-heading">
@@ -400,30 +545,42 @@ export default function RoFilter({ api, Dialog, admin, actions, onOpenTasks, emb
               <button className="primary" type="button" onClick={() => open('report', slot)}>{tr('Record reading')}</button>}</td>
           </tr>)}</tbody>
         </table></div>}
-        {tab === 'timeline' && (dailyTimeline.length ? <ol className="production-timeline ro-timeline">
-          {[...dailyTimeline].reverse().map((item) => <li key={item.id}><strong>{tr(actionsLabel[item.action])}</strong>
-            <span>{time(item.date)} · {item.operator}</span>{item.reason && <p>{item.reason}</p>}</li>)}
-        </ol> : <p className="muted production-directory-empty">{tr('No plant actions recorded on this date.')}</p>)}
-        {tab === 'checks' && (data.checks?.length ? <div className="material-table-wrap"><table className="material-table mobile-record-table" role="table">
-          <thead><tr><th>{tr('Checked at')}</th><th>{tr('Operator')}</th><th>{tr('Remarks')}</th>{canEdit && <th>{tr('Action')}</th>}</tr></thead>
-          <tbody role="rowgroup">{data.checks.map((item) => <tr role="row" key={item.id}><td role="cell" className="mobile-record-title">{time(item.checkedAt)}</td><td role="cell" data-label={tr('Operator')}>{item.by}</td>
-            <td className="ro-filter-remarks" role="cell" data-label={tr('Remarks')}>{item.remarks || '—'}</td>
-            {canEdit && <td role="cell" data-label={tr('Actions')}>{item.managedInTasks ? tr('Recorded in Tasks') :
-              <IconActionButton action="edit" label={tr('Edit cartridge check remarks')} onClick={() => open('filterRemarks', item)} />}</td>}
-          </tr>)}</tbody>
-        </table></div> : <p className="muted production-directory-empty">{tr('No cartridge checks recorded on this date.')}</p>)}
-        {tab === 'alerts' && (data.alerts.length ? <div className="material-table-wrap"><table className="material-table mobile-record-table" role="table">
-          <thead><tr><th>{tr('Time')}</th><th>{tr('Slot')}</th><th>{tr('Operator')}</th><th>{tr('TDS')}</th><th>{tr('pH')}</th></tr></thead>
-          <tbody role="rowgroup">{data.alerts.map((item) => <tr role="row" key={item._id}><td role="cell" className="mobile-record-title">{time(item.recordedAt)}</td><td role="cell" data-label={tr('Slot')}>{tr(item.slot)}</td><td role="cell" data-label={tr('Operator')}>{item.operator}</td>
-            <td role="cell" data-label={tr('TDS')}>{item.tds}</td><td role="cell" data-label={tr('pH')}>{item.ph}</td></tr>)}</tbody>
-        </table></div> : <p className="muted production-directory-empty">{tr('No rejected readings for this date.')}</p>)}
-      </section>
+      </section>}
     </>}
     {dialog && <Dialog title={tr(titles[dialog.type])} className="team-member-dialog production-dialog" busy={busy} onDismiss={close}>
       {dialog.type === 'report' ? <ReportForm slot={dialog.item} date={dialog.date} busy={busy} error={formError} onSave={save} onClose={close} /> :
+        dialog.type === 'cartridge' ? <form onSubmit={(event) => {
+          event.preventDefault();
+          const remarks = new FormData(event.currentTarget).get('remarks');
+          save('filter-check', { remarks, ...(dialog.item.legacy && { taskId: dialog.item.id }) });
+        }}>
+          <div className="dialog-body ro-form">
+            <p>{tr('Confirm that you checked the white cartridge.')}</p>
+            <label>{tr('Remarks (optional)')}<textarea name="remarks" rows={3} maxLength={500} disabled={busy} /></label>
+            {formError && <p className="error" role="alert">{translateMessage(formError)}</p>}
+          </div>
+          <div className="dialog-footer actions">
+            <button type="button" disabled={busy} onClick={close}>{tr('Cancel')}</button>
+            <button className="primary" type="submit" disabled={busy}>{tr('Confirm check')}</button>
+          </div>
+        </form> :
+        dialog.type === 'deleteService' ? <>
+          <div className="dialog-body">
+            <p>{tr('Delete the service record for {name}?', { name: subjectName(dialog.item.component) })} · {formatMaterialDate(dialog.item.serviceDate)}</p>
+            {formError && <p className="error" role="alert">{translateMessage(formError)}</p>}
+          </div>
+          <div className="dialog-footer actions">
+            <button type="button" disabled={busy} onClick={close}>{tr('Cancel')}</button>
+            <IconActionButton action="delete" label={tr('Delete service record')} disabled={busy}
+              onClick={() => save('services/' + dialog.item._id, { version: dialog.item.version }, 'DELETE')} />
+          </div>
+        </> :
+        ['service', 'completeService'].includes(dialog.type) ? <ServiceForm
+          record={dialog.type === 'service' ? dialog.item : undefined} completes={dialog.type === 'completeService' ? dialog.item : undefined}
+          options={serviceOptions} subjectName={subjectName} today={data.today} busy={busy} error={formError}
+          onSave={save} onClose={close} onMarkDone={toggleService} /> :
         dialog.type === 'plant' ? <PlantForm action={dialog.item} busy={busy} error={formError} onSave={save} onClose={close} /> :
-        ['filter', 'filterRemarks', 'reportRemarks'].includes(dialog.type) ? <FilterForm task={dialog.item} editing={dialog.type === 'filterRemarks'} report={dialog.type === 'reportRemarks'}
-          today={data.today} busy={busy} error={formError} onSave={save} onClose={close} /> :
+        dialog.type === 'reportRemarks' ? <ReportRemarks report={dialog.item} busy={busy} error={formError} onSave={save} onClose={close} /> :
         <ReportDetails report={dialog.item} />}
     </Dialog>}
   </>;

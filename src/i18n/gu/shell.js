@@ -54,7 +54,7 @@ export default {
   'Costing': 'કોસ્ટિંગ',
   'Costing Panel': 'કોસ્ટિંગ પેનલ',
   'Accounts': 'એકાઉન્ટ્સ',
-  'Income, Expense & Accounts': 'આવક, ખર્ચ અને એકાઉન્ટ્સ',
+  'Finance': 'ફાઇનાન્સ',
   'Transfers': 'ટ્રાન્સફર',
   'Stock': 'સ્ટોક',
   'Collections': 'કલેક્શન',

@@ -131,6 +131,7 @@
   gap: .75rem;
 }
 .task-assignment-grid > * { min-width: 0; }
+.task-assignment-grid.single-column { grid-template-columns: minmax(0, 1fr); }
 .task-assignment-description { grid-column: 1 / -1; }
 .task-assignment-description small { color: #5b566d; font-size: inherit; font-weight: 400; }
 .task-assignment-description textarea {
@@ -179,7 +180,8 @@
   display: flex;
   align-items: center;
   gap: .45rem;
-  margin-top: .75rem;
+  align-self: end;
+  min-height: 40px;
 }
 .task-sunday-option input { margin: 0; }
 .task-tag[data-tag="Pending"] {
@@ -254,4 +256,139 @@
   border: solid #526079;
   border-width: 0 2px 2px 0;
   transform: rotate(45deg);
+}
+
+.task-oiling-progress { margin-top: .35rem; }
+.task-machine-checklist {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: .4rem;
+  padding: .55rem .65rem;
+  border: 1px solid #e0daef;
+  border-radius: .55rem;
+  background: #faf8ff;
+}
+.task-machine-checklist-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .35rem .5rem;
+}
+.task-machine-checklist-header strong {
+  color: #352666;
+  font-size: .82rem;
+}
+.task-machine-checklist-count {
+  font-size: .72rem;
+  font-weight: 650;
+  color: #5036c1;
+  background: #ede7ff;
+  border-radius: 999px;
+  padding: .08rem .42rem;
+}
+.task-machine-checklist-header .task-checklist-toggle {
+  margin-inline-start: auto;
+  min-height: 0;
+  padding: .15rem .45rem;
+  font-size: .74rem;
+  font-weight: 600;
+  border-radius: 5px;
+}
+.task-machine-checklist-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .3rem;
+  max-height: 9rem;
+  overflow-y: auto;
+  padding-inline-end: .1rem;
+}
+@media (max-width: 480px) {
+  .task-machine-checklist-grid { grid-template-columns: minmax(0, 1fr); }
+}
+.outlet-fields label.task-machine-check-item,
+.task-machine-check-item {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: .4rem;
+  min-height: 0;
+  padding: .3rem .5rem;
+  border: 1px solid #e2e5ee;
+  border-radius: .4rem;
+  background: #fff;
+  cursor: pointer;
+  font-size: .8rem;
+  font-weight: 500;
+  line-height: 1.25;
+  color: #2c2840;
+  transition: border-color .15s, background-color .15s;
+}
+.outlet-fields label.task-machine-check-item[data-checked="true"],
+.task-machine-check-item[data-checked="true"] {
+  border-color: #9e8ce8;
+  background: #f3efff;
+  color: #2b1d63;
+}
+.outlet-fields label.task-machine-check-item input[type="checkbox"],
+.task-machine-check-item input[type="checkbox"] {
+  margin: 0;
+  flex: 0 0 auto;
+  width: .9rem;
+  height: .9rem;
+  min-height: 0;
+  accent-color: #5036c1;
+}
+.task-machine-check-item span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.task-machine-checklist-note {
+  margin: 0;
+  font-size: .74rem;
+  line-height: 1.25;
+}
+.task-machine-check-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .3rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+@media (max-width: 480px) {
+  .task-machine-check-list { grid-template-columns: minmax(0, 1fr); }
+}
+.task-machine-check-list li {
+  display: flex;
+  align-items: center;
+  gap: .4rem;
+  padding: .28rem .5rem;
+  border: 1px solid #e2e5ee;
+  border-radius: .4rem;
+  background: #fff;
+  font-size: .8rem;
+  line-height: 1.25;
+}
+.task-machine-check-list li[data-checked="true"] {
+  border-color: #9ad1b9;
+  background: #edf8f1;
+  color: #176145;
+}
+.task-machine-check-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 1.05rem;
+  height: 1.05rem;
+  border-radius: 50%;
+  border: 1.5px solid #b8b3c7;
+  font-size: .68rem;
+  font-weight: 700;
+  line-height: 1;
+}
+.task-machine-check-list li[data-checked="true"] .task-machine-check-icon {
+  border-color: #259668;
+  background: #259668;
+  color: #fff;
 }

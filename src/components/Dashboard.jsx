@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { formatMaterialDate } from './materialDate.js';
 import { purchaseTotal } from './Materials.jsx';
 import PageHeader from './PageHeader.jsx';
+import DashboardAlerts, { useDashboardTasks } from './TaskToast.jsx';
 import { useLanguage } from '../i18n/index.jsx';
 import './Dashboard.css';
 
@@ -10,7 +11,7 @@ const number = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 3 });
 const reports = { purchases: 'materials/purchases', team: 'team', contacts: 'parties' };
 const stockReports = { stock: 'materials' };
 const liveReports = { production: 'production', ro: 'ro-filter', quality: 'ro-filter/alerts', machinery: 'machinery/alerts',
-  sales: 'sales', finance: 'finance', outlets: 'outlets', tasks: 'tasks' };
+  sales: 'sales', finance: 'finance', outlets: 'outlets', cylinders: 'cylinders' };
 const indiaDay = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Kolkata' });
 const dashboardDate = new Intl.DateTimeFormat('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Kolkata' });
 const chartDay = new Intl.DateTimeFormat('en-IN', { weekday: 'short', timeZone: 'UTC' });
@@ -171,13 +172,15 @@ export default function Dashboard({ api, onNavigate }) {
   const sales = live?.sales.value;
   const outletBills = live?.outlets.value?.bills;
   const finance = live?.finance.value?.entries;
-  const tasks = live?.tasks.value?.tasks;
+  const taskResult = useDashboardTasks(api, undefined, revision);
+  const tasks = taskResult?.data?.tasks;
   const days = lastSevenDays(today, sales?.bills, outletBills, finance, production?.batches);
   const todayActivity = days.at(-1);
-  const pendingTasks = tasks?.filter((task) => task.version && task.status !== 'Done' && task.dueDate <= today).length;
+  const pendingTasks = tasks?.filter((task) => task.version && task.status !== 'Done' &&
+    task.displayStatus !== 'Done' && task.dueDate <= today).length;
   const runningMachines = production?.batches.filter((batch) => batch.status === 'running').length;
   const submittedReadings = ro?.slots.filter((slot) => slot.status === 'reported').length;
-  const failed = Object.values({ ...results, ...stockResults, ...live }).some((result) => result.status === 'rejected');
+  const failed = taskResult?.error || Object.values({ ...results, ...stockResults, ...live }).some((result) => result.status === 'rejected');
   const openStock = () => onNavigate('materials.stock', 'stock');
   const openPurchases = () => onNavigate('materials.stock', 'purchases');
   const openProduction = () => onNavigate('production.batches', 'batches');
@@ -198,21 +201,43 @@ export default function Dashboard({ api, onNavigate }) {
       ? ' વોરંટી/ગેરંટી ચેતવણી'
       : (machinery.expiries === 1 ? ' warranty or guarantee alert' : ' warranty or guarantee alerts')) : '',
   ].filter(Boolean);
+  const serviceDueAlert = machinery?.serviceDue > 0
+    ? (lang === 'gu'
+      ? `${machinery.serviceDue} મશીન સર્વિસ બાકી છે (પૂર્ણ ચિહ્નિત નથી)`
+      : `${machinery.serviceDue} machine ${machinery.serviceDue === 1 ? 'service due' : 'services due'} (not completed)`)
+    : '';
+  const cylinderList = live?.cylinders.value?.cylinders ?? [];
+  const emptyCo2 = cylinderList.filter((item) => item.id?.startsWith('CO2-') && item.status === 'Empty').length;
+  const emptyLpg = cylinderList.filter((item) => item.id?.startsWith('LPG-') && item.status === 'Empty').length;
+  const cylinderAlerts = [
+    emptyCo2 >= 4 ? (lang === 'gu' ? `${emptyCo2} CO₂ સિલિન્ડર ખાલી છે` : `${emptyCo2} CO₂ cylinders are empty`) : '',
+    emptyLpg >= 2 ? (lang === 'gu' ? `${emptyLpg} LPG સિલિન્ડર ખાલી છે` : `${emptyLpg} LPG cylinders are empty`) : '',
+  ].filter(Boolean);
+
+  const alerts = [];
+  if (serviceDueAlert) alerts.push({
+    id: 'service', title: tr('Machinery'), message: serviceDueAlert, action: tr('Machinery Management'),
+    open: () => onNavigate('machinery.management', 'Service'),
+  });
+  if (cylinderAlerts.length) alerts.push({
+    id: 'cylinders', title: tr('CO₂ & LPG Cylinders'), message: cylinderAlerts.join(' · '),
+    action: tr('View details'), open: () => onNavigate('cylinders.tracking'),
+  });
+  if (qualityAlerts > 0) alerts.push({
+    id: 'quality', warning: true, title: tr('RO water checks'), action: tr('View RO reports'), open: openRo,
+    message: lang === 'gu' ? `આજે ${qualityAlerts} નકારેલ RO રીડિંગ`
+      : `${qualityAlerts} rejected RO ${qualityAlerts === 1 ? 'reading' : 'readings'} today`,
+  });
+  if (machineryAlerts.length) alerts.push({
+    id: 'machinery', warning: true, title: tr('Machinery'), message: machineryAlerts.join(' · '),
+    action: tr('Machinery Management'), open: () => onNavigate('machinery.management', 'Weekly Oiling'),
+  });
 
   return <div className="factory-dashboard">
     <PageHeader title={tr('Dashboard')} description={<time dateTime={today}>{dashboardDate.format(now)}</time>}>
       <button className="primary" type="button" onClick={() => setRevision((value) => value + 1)}>{tr('Refresh dashboard')}</button>
     </PageHeader>
-    {Boolean(qualityAlerts || machineryAlerts.length) && <div className="dashboard-alerts" aria-label={tr('Alerts')}>
-      {qualityAlerts > 0 && <button type="button" onClick={openRo}>
-        {lang === 'gu'
-          ? `આજે ${qualityAlerts} નકારેલ RO રીડિંગ`
-          : `${qualityAlerts} rejected RO ${qualityAlerts === 1 ? 'reading' : 'readings'} today`} <span aria-hidden="true">↗</span>
-      </button>}
-      {machineryAlerts.length > 0 && <button type="button" onClick={() => onNavigate('machinery.management', 'Reminders')}>
-        {machineryAlerts.join(' · ')} <span aria-hidden="true">↗</span>
-      </button>}
-    </div>}
+    <DashboardAlerts reminders={taskResult?.reminders} alerts={alerts} onOpen={(day) => onNavigate('tasks.management', day)} />
     {(!results || !stockResults || !live) && <p className="sr-only" role="status">{tr('Loading dashboard...')}</p>}
     {failed && <div className="heading card dashboard-feedback" role="alert">
       <span>{tr('Some dashboard data could not be loaded.')}</span>
@@ -270,10 +295,11 @@ export default function Dashboard({ api, onNavigate }) {
                 <span className={'pill production-status ' + ({ reported: 'completed', missed: 'stopped', open: 'running' }[slot.status] ?? '')}>
                   {tr({ reported: 'Reported', missed: 'Missed', open: 'Open', upcoming: 'Upcoming' }[slot.status])}</span></li>)}
             </ul>
-            <p className="dashboard-footnote">{tr('Next cartridge check')} {ro.filter.managedInTasks ?
-              <button type="button" className="dashboard-inline-link" onClick={() => onNavigate('tasks.management')}>{tr('See Tasks')}</button> :
-              <strong>{formatMaterialDate(ro.filter.dueDate)}</strong>}
-              {ro.filter.task && <span className="pill production-status paused">{tr(ro.filter.dueDate < ro.today ? 'Overdue' : 'Due today')}</span>}</p>
+            <p className="dashboard-footnote">
+              <button type="button" className="dashboard-inline-link" onClick={() => onNavigate('quality.ro', 'services')}>
+                {tr('RO service')} ↗
+              </button>
+            </p>
           </> : <p className="muted">{tr(live ? 'RO summary is unavailable.' : 'Loading RO reports...')}</p>}
         </Panel>
       </div>

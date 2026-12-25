@@ -24,12 +24,15 @@ function ReportIcon() {
   return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l4 4v14H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Zm7 0v5h4M9 12h6m-6 4h6" /></svg>;
 }
 
-function ResetIcon() {
-  return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 5a5 5 0 0 0-4.6 7L4 17.4V21h3.6l1.6-1.6V17h2.4l1.9-1.9A5 5 0 1 0 14 5Z" /><circle cx="15.5" cy="9" r="1" /></svg>;
+function CameraIcon() {
+  return <svg viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M4 6h3l2-3h6l2 3h3a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2Z" />
+    <circle cx="12" cy="13" r="4" />
+  </svg>;
 }
 
-function AdvanceIcon() {
-  return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18v12H3zM12 9v6m-3-3h6" /></svg>;
+function ResetIcon() {
+  return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 5a5 5 0 0 0-4.6 7L4 17.4V21h3.6l1.6-1.6V17h2.4l1.9-1.9A5 5 0 1 0 14 5Z" /><circle cx="15.5" cy="9" r="1" /></svg>;
 }
 
 export function DownloadIcon() {
@@ -38,7 +41,7 @@ export function DownloadIcon() {
 
 export function IconActionButton({ action, label, type = 'button', primary = false, ...props }) {
   const Icon = { edit: EditIcon, delete: DeleteIcon, history: HistoryIcon, view: ViewIcon, done: DoneIcon,
-    report: ReportIcon, reset: ResetIcon, advance: AdvanceIcon, download: DownloadIcon }[action];
+    report: ReportIcon, reset: ResetIcon, download: DownloadIcon, camera: CameraIcon }[action];
   const className = ['icon-action-button', action === 'delete' && 'danger', action === 'done' && 'done',
     primary && 'primary'].filter(Boolean).join(' ');
   return <button type={type} className={className}

@@ -169,3 +169,76 @@
 @media (max-width: 480px) {
   .team-search { flex-basis: 100%; }
 }
+.team-member-dialog .material-bill,
+.team-member-dialog .fields > label {
+  min-width: 0;
+}
+
+.team-member-dialog .material-bill {
+  align-self: start;
+  grid-template-columns: minmax(0, 1fr) repeat(3, auto);
+  align-items: center;
+  --icon-action-size: 42px;
+}
+
+.team-member-dialog input[aria-invalid="true"] { border-color: #bd3952; }
+.team-member-dialog #aadhaar-error { color: #9c2033; font-weight: 500; }
+
+.team-member-dialog .material-bill-heading,
+.team-member-dialog .material-camera:has(video),
+.team-member-dialog .material-bill > .error {
+  grid-column: 1 / -1;
+}
+
+.team-member-dialog .material-bill-tools,
+.team-member-dialog .material-camera:has(img) {
+  display: contents;
+}
+
+.team-member-dialog .material-bill-tools input[type=file] {
+  width: 100%;
+  padding-inline: .4rem;
+}
+
+.team-member-dialog .material-camera img {
+  width: 42px;
+  height: 42px;
+}
+
+.member-panel-preview .dialog-body { grid-template-columns: minmax(0, 1fr); }
+.member-profile-body:not([hidden]) { display: grid; gap: 1rem; }
+.member-profile {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem;
+  margin: 0;
+  padding: 1rem;
+  background: #f5f3ff;
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+.member-profile dt { color: #596680; font-size: .8rem; }
+.member-profile dd { margin: .2rem 0 0; font-weight: 600; }
+.member-profile-photos {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+.member-profile-photos > div { display: grid; align-content: start; gap: .5rem; }
+.member-profile-photos button {
+  display: grid;
+  gap: .45rem;
+  padding: .6rem;
+  color: #4736bc;
+  background: #faf8ff;
+}
+.member-profile-photos img { width: 100%; height: 10rem; object-fit: contain; }
+.team-dialog.member-photo-dialog { width: min(1080px, calc(100% - 1rem)); }
+.member-photo-dialog img { width: 100%; max-height: 78dvh; object-fit: contain; }
+
+@media (max-width: 760px) {
+  .member-profile { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 480px) {
+  .member-profile, .member-profile-photos { grid-template-columns: minmax(0, 1fr); }
+}

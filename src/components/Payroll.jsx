@@ -14,6 +14,9 @@ const paise = (value) => Math.round(Number(value) * 100);
 function payrollDetails(row, tr = trStatic) {
   return [
     [tr('Salary basis'), tr(row.basis)], [tr('Salary rate'), money(row.rate)],
+    ...(row.basis === 'Monthly' && row.workingDays != null ? [
+      [tr('Days excluding Sundays'), row.workingDays], [tr('Daily rate'), money(row.dailyRate)],
+    ] : []),
     [tr('Present days'), row.present], [tr('Half days'), row.halfDays], [tr('Paid holidays'), row.paidHolidays],
     [tr('Absent days'), row.absent], [tr('Leave days'), row.leave], [tr('Unmarked days'), row.unmarked],
     [tr('Payable days'), row.payableDays], [tr('Late minutes'), row.lateMinutes],
@@ -54,13 +57,17 @@ function PayrollHistory({ api, Dialog, month: initialMonth, row, initialTab, onC
     return () => { active = false; };
   }, [api, month, row.memberId]);
 
-  const headers = tab === 'attendance' ? ['Date', 'Attendance', 'Clock in', 'Clock out', 'Late', 'Overtime'] :
+  const showPay = days?.some(({ pay }) => pay != null);
+  const headers = tab === 'attendance' ? ['Date', 'Attendance', ...(showPay ? ['Base pay', 'Running total'] : []),
+    'Clock in', 'Clock out', 'Late', 'Overtime'] :
     ['Date', 'Payment account', 'Amount'];
   const inRange = (day) => (!from || day >= from) && (!to || day <= to);
   const visibleAdvances = advances.filter((entry) => inRange(entry.day));
   const entries = tab === 'attendance' ? (days ?? []).filter((row) =>
-    inRange(row.day) && (!status || (row.status ?? 'unmarked') === status)).map(({ day, status, timing }) => ({
-    id: day, cells: [day, tr(attendanceLabels[status] ?? 'Unmarked'), timing?.clockIn?.replace('T', ' ') ?? '-',
+    inRange(row.day) && (!status || (row.status ?? 'unmarked') === status)).map(({ day, status, timing, pay }) => ({
+    id: day, cells: [day, tr(attendanceLabels[status] ?? 'Unmarked'),
+      ...(showPay ? [pay?.excluded ? tr('Sunday') : money(pay?.amount), money(pay?.total)] : []),
+      timing?.clockIn?.replace('T', ' ') ?? '-',
       timing?.clockOut?.replace('T', ' ') ?? '-', timing ? timing.lateMinutes + (lang === 'gu' ? ' મિનિટ' : ' min') : '-',
       timing ? timing.overtimeMinutes + (lang === 'gu' ? ' મિનિટ' : ' min') : '-'],
   })) : visibleAdvances.sort((a, b) => b.day.localeCompare(a.day)).map((entry) => ({
@@ -224,8 +231,8 @@ export default function Payroll({ api, Dialog, onSetupSaved }) {
               onClick={() => setHistory({ row, tab: 'attendance' })} />
             {row.setup && <IconActionButton action="edit" title={tr('Salary setup')} label={tr('Salary setup') + ' · ' + row.name}
               onClick={() => open('setup', row)} />}
-            {!row.paidAt && row.setup && <IconActionButton action="advance" title={tr('Record advance')} label={tr('Record advance') + ' · ' + row.name}
-              onClick={() => open('advance', row)} />}
+            {!row.paidAt && row.setup && <button type="button" className="payroll-upad" title={tr('Record advance')}
+              aria-label={tr('Upad') + ' · ' + row.name} onClick={() => open('advance', row)}>{tr('Upad')}</button>}
             {row.paidAt ? <IconActionButton action="download" title={tr('Download payslip')} label={tr('Download payslip') + ' · ' + row.name}
               onClick={() => payslip(row)} /> :
               row.setup && <IconActionButton action="report" title={tr('Review payroll')} label={tr('Review payroll') + ' · ' + row.name}
@@ -268,9 +275,10 @@ export default function Payroll({ api, Dialog, onSetupSaved }) {
               </div>)}
             </dl>}
           </> : <>
-            <p>{lang === 'gu'
-              ? `${month}. માસિક પગાર કેલેન્ડર દિવસો મુજબ ગણાય છે. હાજર = 1 દિવસ, અડધો દિવસ = 0.5 દિવસ. ફેક્ટરી રજાઓ માસિક સ્ટાફ માટે ચુકવેલ ગણાય છે.`
-              : `${month}. Monthly pay is prorated by calendar days. Present counts as one day and Half day as half. Factory holidays count as paid for monthly staff.`}</p>
+            <p>{month} · {editor.row.basis === 'Monthly'
+              ? tr('Monthly salary is divided by the number of days excluding Sundays. Factory holidays on other days are paid.')
+              : tr('Daily pay uses the configured daily rate.')}
+              {' '}{tr('Present counts as one day and Half day as half.')}</p>
             <p>{tr('Absent, leave and unmarked days are unpaid. Late minutes are shown without an automatic deduction.')}</p>
             <div className="payroll-fields">
               <label>{tr('Other advance already received (INR)')}<input name="advances" type="number" min="0" max="99999999.99"
@@ -290,7 +298,7 @@ export default function Payroll({ api, Dialog, onSetupSaved }) {
               {preview.net > 0 && <Dropdown label={tr('Payment account')} value={account} onChange={setAccount} disabled={busy}
                 options={data.accounts.filter((item) => !item.openingDate || item.openingDate <= day)
                   .map(({ id, name }) => ({ value: id, label: name }))} />}
-              <p>{tr('Finalize after reviewing attendance. This saves the payslip and records the net salary in Accounts.')}</p>
+              <p>{tr('Finalize after reviewing attendance. This saves the payslip and records the net salary in Finance.')}</p>
             </>}
           </>}
           {formError && <p className="error" role="alert">{translateMessage(formError)}</p>}

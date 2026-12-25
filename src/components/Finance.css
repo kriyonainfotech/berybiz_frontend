@@ -8,6 +8,7 @@
 .finance-balance-card[data-selected=true] { border-color: #7866d2; }
 .finance-balance-card-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; }
 .finance-balance-card h3 { margin: 0; font-size: 1rem; overflow-wrap: anywhere; }
+.finance-bank-summary { margin: .5rem 0 0; color: #554879; font-size: .82rem; overflow-wrap: anywhere; }
 .finance-balance-card dl { display: flex; flex-wrap: wrap; align-items: end; gap: .65rem 1.25rem; margin: .75rem 0 0; }
 .finance-balance-card dt { color: #554879; font-size: .8rem; }
 .finance-balance-card dd { margin: .2rem 0 0; font-weight: 650; overflow-wrap: anywhere; }
@@ -17,6 +18,36 @@
 .finance-totals > div { flex: 1 1 9rem; min-width: 0; padding: .65rem .8rem; border-radius: 8px; background: #f4f0ff; }
 .finance-totals dt { font-size: .8rem; color: #554879; }
 .finance-totals dd { margin: .25rem 0 0; font-weight: 700; overflow-wrap: anywhere; }
+.finance-profit-totals dd { font-size: 1.25rem; font-variant-numeric: tabular-nums; }
+.finance-profit-totals > div[data-result="profit"] { background: #e5f6ee; color: #176145; }
+.finance-profit-totals > div[data-result="loss"] { background: #fff0f2; color: #a2213a; }
+.finance-profit-totals [data-result] dt { color: inherit; }
+.finance-breakdowns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+  padding: 0 1rem;
+}
+.finance-breakdown { border: 1px solid #e0e4ef; border-radius: 10px; padding: .85rem 1rem; }
+.finance-breakdown h3 { margin: 0; font-size: .95rem; }
+.finance-breakdown dl { margin: .5rem 0 0; }
+.finance-breakdown dl > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: .65rem;
+  padding: .55rem 0;
+  border-bottom: 1px solid #eeeaf6;
+  overflow-wrap: anywhere;
+}
+.finance-breakdown dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; }
+.finance-breakdown dl > .finance-breakdown-total { border: 0; font-weight: 700; padding-bottom: 0; }
+.finance-profit-note { padding: .85rem 1rem; font-size: .8rem; }
+@container finance-directory (max-width: 620px) {
+  .finance-breakdowns { grid-template-columns: minmax(0, 1fr); gap: .65rem; padding-inline: .65rem; }
+  .finance-profit-totals > div[data-result] { grid-column: 1 / -1; }
+  .finance-profit-totals dd { font-size: 1rem; }
+}
 .finance-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; align-items: end; border: 0; margin: 0; padding: 0; min-width: 0; }
 .finance-wide { grid-column: 1 / -1; }
 .finance-fields p { margin: 0; }
@@ -103,7 +134,7 @@
   .finance-header-actions button { flex: 1 1 auto; }
   .team-views.finance-views {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     width: 100%;
   }
   .finance-toolbar.finance-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .4rem .55rem; padding: .55rem .65rem; }

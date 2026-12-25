@@ -17,6 +17,8 @@ import Finance from './components/Finance.jsx';
 import Outlets from './components/Outlets.jsx';
 import { useEffect, useState } from 'react';
 import TeamDialog from './components/TeamDialog.jsx';
+import BillPhoto from './components/BillPhoto.jsx';
+import { readFile } from './components/readFile.js';
 import { createRoot } from 'react-dom/client';
 import Dropdown from './components/Dropdown.jsx';
 import ShiftTimePicker from './components/ShiftTimePicker.jsx';
@@ -52,7 +54,7 @@ async function api(path, method = 'GET', body) {
   const data = await response.json();
   if (!response.ok) {
     const raw = data.message ?? 'The server could not complete the request.';
-    throw Object.assign(new Error(translateMessageStatic(raw)), { status: response.status, rawMessage: raw });
+    throw Object.assign(new Error(translateMessageStatic(raw)), { status: response.status, rawMessage: raw, field: data.field });
   }
   return data;
 }
@@ -75,7 +77,7 @@ const sidebarLabels = {
   'machinery.management': 'Machinery',
   'outlets.management': 'Outlets',
   'costing.panel': 'Costing',
-  'finance.accounts': 'Accounts',
+  'finance.accounts': 'Finance',
 };
 
 // Older team APIs return only a display label for these shifts.
@@ -92,20 +94,80 @@ function readPreview(path, method = 'GET') {
   return api(path);
 }
 
-function MemberPanelPreview({ member, modules, onClose }) {
+function loadMemberDetails(id) {
+  return api('team/' + encodeURIComponent(id) + '/details');
+}
+
+function MemberProfile({ member, role }) {
+  const { tr, lang } = useLanguage();
+  const [details, setDetails] = useState(null);
+  const [error, setError] = useState('');
+  const [photo, setPhoto] = useState(null);
+
+  useEffect(() => {
+    let active = true;
+    loadMemberDetails(member.id)
+      .then((data) => { if (active) setDetails(data); })
+      .catch((failure) => { if (active) setError(failure.message); });
+    return () => { active = false; };
+  }, [member.id]);
+
+  const fields = [
+    ['Full name', member.name],
+    ['Login email', member.email],
+    ['Mobile number', member.mobileNumber],
+    ['Role', tr(role?.label)],
+    ['Assigned shift', translateShiftLabel(lang, member.shift ?? role?.shift)],
+    ['Monthly salary', member.monthlySalary == null ? null : salaryFormat.format(member.monthlySalary)],
+    ['Panel login', tr(member.panelEnabled ? 'Enabled' : 'Disabled')],
+    ['Aadhaar number', details?.aadhaarNumber],
+    ['Village name or address', details?.address],
+    ['Emergency contact name', details?.emergencyName],
+    ['Emergency contact number', details?.emergencyNumber],
+  ];
+  const photos = [['Aadhaar card', details?.aadhaarCard], ['Rule photo', details?.rulePhoto]];
+
+  return <>
+    <dl className="member-profile">
+      {fields.map(([label, value]) => <div key={label}>
+        <dt>{tr(label)}</dt>
+        <dd>{value || '—'}</dd>
+      </div>)}
+    </dl>
+    {error ? <p className="error" role="alert">{error}</p> : !details ? <p role="status">{tr('Loading...')}</p> :
+      <div className="member-profile-photos">
+        {photos.map(([label, src]) => <div key={label}>
+          <strong>{tr(label)}</strong>
+          {src ? <button type="button" onClick={() => setPhoto({ label, src })}>
+            <img src={src} alt={tr(label)} />
+            <span>{tr('View photo')}</span>
+          </button> : <span className="muted">{tr('No photo added')}</span>}
+        </div>)}
+      </div>}
+    {photo && <TeamDialog title={tr(photo.label)} className="member-photo-dialog" onDismiss={() => setPhoto(null)}>
+      <div className="dialog-body"><img src={photo.src} alt={tr(photo.label)} /></div>
+    </TeamDialog>}
+  </>;
+}
+
+function MemberPanelPreview({ member, options, onClose }) {
   const { tr } = useLanguage();
-  const links = modules.flatMap((module) => module.links)
+  const links = options.modules.flatMap((module) => module.links)
     .filter((link) => link.id !== 'workspace.shift' && member.permissions?.[link.id]?.includes('view'));
   const [page, setPage] = useState(links[0]?.id);
+  const [showPanel, setShowPanel] = useState(false);
 
-  return <TeamDialog title={tr('Preview panel') + ' · ' + member.name} onDismiss={onClose} className="member-panel-preview">
+  return <TeamDialog title={tr('View details') + ' · ' + member.name} onDismiss={onClose} className="member-panel-preview">
     <div className="dialog-body">
-      <p className="muted">{tr(member.panelEnabled ? 'Read-only preview using this member’s assigned pages.' : 'Panel access is disabled for this member.')}</p>
-      <dl className="credential-values">
-        <dt>{tr('Login email')}</dt>
-        <dd>{member.email}</dd>
-      </dl>
-      {member.panelEnabled && (links.length ? <>
+      <nav className="team-views" aria-label={tr('Team Management views')}>
+        <button type="button" aria-pressed={!showPanel} onClick={() => setShowPanel(false)}>{tr('Member details')}</button>
+        <button type="button" aria-pressed={showPanel} onClick={() => setShowPanel(true)}>{tr('Preview panel')}</button>
+      </nav>
+      <div hidden={showPanel} className="member-profile-body">
+        <MemberProfile member={member} role={options.roles[member.role]} />
+      </div>
+      {showPanel && <p className="muted">{tr(member.panelEnabled ? 'Read-only preview using this member’s assigned pages.' : 'Panel access is disabled for this member.')}</p>}
+      {showPanel && member.panelEnabled && (links.length ? <>
         <nav className="team-views" aria-label={tr('Member sidebar pages')}>
           {links.map((link) => <button type="button" key={link.id} aria-pressed={page === link.id}
             onClick={() => setPage(link.id)}>{tr(link.label)}</button>)}
@@ -140,6 +202,7 @@ function Team() {
   const [members, setMembers] = useState([]);
   const [options, setOptions] = useState(null);
   const [editor, setEditor] = useState(null);
+  const [aadhaarError, setAadhaarError] = useState('');
   const [credentials, setCredentials] = useState(null);
   const [passwordMember, setPasswordMember] = useState(null);
   const [deleteMember, setDeleteMember] = useState(null);
@@ -165,16 +228,27 @@ function Team() {
     return () => { active = false; };
   }, []);
 
-  function open(member) {
+  async function open(member) {
+    if (busy) return;
     setError('');
+    setAadhaarError('');
     setCredentials(null);
-    const defaults = options.roles[member.role];
-    setEditor({ ...member, ...(!member.id && { password: generatePassword() }),
-      shiftStart: member.shiftStart ?? defaults?.shiftStart ?? '09:00', shiftEnd: member.shiftEnd ?? defaults?.shiftEnd ?? '18:00' });
+    setBusy(true);
+    try {
+      const savedDetails = member.id ? await loadMemberDetails(member.id) : {};
+      const defaults = options.roles[member.role];
+      setEditor({ ...member, savedDetails, ...(!member.id && { password: generatePassword() }),
+        shiftStart: member.shiftStart ?? defaults?.shiftStart ?? '09:00', shiftEnd: member.shiftEnd ?? defaults?.shiftEnd ?? '18:00' });
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function save(event) {
     event.preventDefault();
+    const form = event.currentTarget;
     const mobile = (editor.mobileNumber ?? '').trim();
     if (mobile && !/^\d{10}$/.test(mobile)) {
       setError(translateMessage('Enter a valid 10-digit mobile number.'));
@@ -183,19 +257,28 @@ function Team() {
     setBusy(true);
     setError('');
     try {
+      const { savedDetails, ...changes } = editor;
+      for (const field of ['aadhaarCard', 'rulePhoto']) {
+        if (changes[field] instanceof File) changes[field] = await readFile(changes[field]);
+      }
       if (editor.id) {
-        const { panelEnabled, permissions, ...profile } = editor;
+        const { panelEnabled, permissions, ...profile } = changes;
         const updated = await api('team/' + editor.id, 'PATCH',
           options.preservesAccessOnProfileEdit ? profile : { ...profile, panelEnabled, permissions });
         setMembers((items) => items.map((item) => item.id === updated.id ? updated : item));
       } else {
-        const result = await api('team', 'POST', editor);
+        const result = await api('team', 'POST', changes);
         setMembers((items) => [...items, result.member]);
         setCredentials({ email: result.member.email, password: result.password });
       }
       setEditor(null);
     } catch (failure) {
-      setError(failure.message);
+      if (failure.field === 'aadhaarNumber') {
+        setAadhaarError(failure.rawMessage);
+        form.elements.namedItem('aadhaarNumber')?.focus();
+      } else {
+        setError(failure.message);
+      }
     } finally {
       setBusy(false);
     }
@@ -273,6 +356,7 @@ function Team() {
   const visible = members.filter((member) =>
     [member.name, member.email, member.mobileNumber].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
   const change = (field, value) => setEditor((member) => ({ ...member, [field]: value }));
+  const detail = (field) => editor[field] ?? editor.savedDetails[field] ?? '';
   return <div className="team-management">
     <PageHeader title={tr('Team Management')}>
       {options && <button type="button" className="primary team-add-member" disabled={busy} onClick={() => open({ ...emptyMember })}><span aria-hidden="true">+</span> {tr('Add member')}</button>}
@@ -353,6 +437,37 @@ function Team() {
           <label>{tr('Monthly salary (₹)')}<input type="number" min="0" max="99999999.99" step="0.01" value={editor.monthlySalary ?? ''} onChange={(event) => change('monthlySalary', event.target.value)} /></label>
         </div>
         <fieldset className="shift-fields">
+          <legend>{tr('Personal details')}</legend>
+          <div className="fields">
+            <label>{tr('Aadhaar number')}
+              <input name="aadhaarNumber" inputMode="numeric" autoComplete="off" pattern="[2-9][0-9]{11}"
+                title={tr('Enter 12 digits starting with 2 to 9.')} value={detail('aadhaarNumber')}
+                aria-invalid={Boolean(aadhaarError)} aria-describedby={aadhaarError ? 'aadhaar-error' : undefined}
+                onChange={(event) => {
+                  setAadhaarError('');
+                  change('aadhaarNumber', event.target.value.replace(/[\s-]/g, ''));
+                }}
+                onBlur={(event) => {
+                  if (event.target.validity.patternMismatch) setAadhaarError('Enter 12 digits starting with 2 to 9.');
+                }}
+                onInvalid={() => setAadhaarError('Enter 12 digits starting with 2 to 9.')} />
+              {aadhaarError && <small id="aadhaar-error" role="alert">{tr(aadhaarError)}</small>}
+            </label>
+            <label>{tr('Village name or address')}
+              <input maxLength={500} autoComplete="off" value={detail('address')} onChange={(event) => change('address', event.target.value)} />
+            </label>
+            <label>{tr('Emergency contact name')}
+              <input maxLength={100} autoComplete="off" value={detail('emergencyName')} onChange={(event) => change('emergencyName', event.target.value)} />
+            </label>
+            <label>{tr('Emergency contact number')}
+              <input type="tel" inputMode="numeric" autoComplete="off" pattern="[0-9]{10}" title={tr('Enter a valid 10-digit mobile number.')}
+                value={detail('emergencyNumber')} onChange={(event) => change('emergencyNumber', event.target.value.replace(/[\s-]/g, ''))} />
+            </label>
+            <BillPhoto compact label="Aadhaar card" file={detail('aadhaarCard')} disabled={busy} onChange={(file) => change('aadhaarCard', file ?? '')} />
+            <BillPhoto compact label="Rule photo" file={detail('rulePhoto')} disabled={busy} onChange={(file) => change('rulePhoto', file ?? '')} />
+          </div>
+        </fieldset>
+        <fieldset className="shift-fields">
           <legend>{tr('Assigned shift')}</legend>
           <div className="fields">
             <ShiftTimePicker label={tr('Start time')} value={editor.shiftStart} onChange={(value) => change('shiftStart', value)} />
@@ -422,7 +537,7 @@ function Team() {
               </div>
             </td>
             <td className="team-member-actions" role="cell">
-              <MaterialActions label={member.name} viewTitle={tr('Preview panel')} disabled={busy}
+              <MaterialActions label={member.name} viewTitle={tr('View details')} disabled={busy}
                 onView={() => setPreviewMember(member)} resetTitle={tr('Set password')} onReset={() => openPassword(member)}
                 onEdit={() => open(member)} onDelete={() => { setError(''); setDeleteMember(member); }} />
             </td>
@@ -432,7 +547,7 @@ function Team() {
       </div>}
     </section>}
     {previewMember && !passwordMember && !credentials && <MemberPanelPreview member={previewMember}
-      modules={options.modules} onClose={() => setPreviewMember(null)} />}
+      options={options} onClose={() => setPreviewMember(null)} />}
   </div>;
 }
 
@@ -446,6 +561,7 @@ function App() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [page, setPage] = useState('team');
+  const [taskDay, setTaskDay] = useState();
   const [menuOpen, setMenuOpen] = useState(false);
   const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(true);
   const [compact, setCompact] = useState(() => window.matchMedia('(max-width: 820px)').matches);
@@ -556,6 +672,7 @@ function App() {
       onClick={() => navigate(item.id)}>{tr(item.id === 'sales.billing' ? 'Bills' : item.id === 'sales.returns' ? 'Returns' : item.label)}</button>)}
   </nav>;
   function navigate(id, view) {
+    setTaskDay(id === 'tasks.management' ? view : undefined);
     const tabKeys = {
       team: 'team-tab', 'materials.stock': 'materials-tab', 'machinery.management': 'machinery-tab',
       'production.batches': 'production-tab', 'quality.ro': admin ? 'ro-tab' : 'team-ro-tab',
@@ -631,7 +748,7 @@ function App() {
       {error && <p className="error" role="alert">{translateMessage(error)}</p>}
       {admin && page === 'dashboard' ? <Dashboard api={api} onNavigate={navigate} />
         : link?.id === 'personal.dashboard' && session.user.role === 'member'
-        ? <MemberDashboard api={api} user={session.user} onOpenTasks={() => navigate('tasks.management')} />
+        ? <MemberDashboard api={api} user={session.user} onOpenTasks={(day) => navigate('tasks.management', day)} />
         : admin && page === 'access' ? <AccessControl api={api} Dialog={TeamDialog} account={session.user.email ?? session.user.role} />
         : admin && page === 'team' ? <Team /> : link?.id === 'materials.stock'
         ? <Materials api={api} Dialog={TeamDialog} admin={admin} actions={session.user.permissions?.[link.id] ?? []} />
@@ -651,7 +768,7 @@ function App() {
         : link?.id === 'sales.billing'
         ? <SalesBilling api={api} Dialog={TeamDialog} admin={admin} actions={session.user.permissions?.[link.id] ?? []} navigation={salesNavigation} />
         : link?.id === 'tasks.management'
-        ? <Tasks api={api} Dialog={TeamDialog} admin={admin} roActions={session.user.permissions?.['quality.ro'] ?? []}
+        ? <Tasks api={api} Dialog={TeamDialog} admin={admin} initialDay={taskDay} roActions={session.user.permissions?.['quality.ro'] ?? []}
           onOpenRoReports={!admin && sidebarLinks.has('quality.ro') ? () => navigate('quality.ro', 'reports') : undefined} />
         : link?.id === 'sop.rules'
         ? <SopRules api={api} Dialog={TeamDialog} admin={admin}

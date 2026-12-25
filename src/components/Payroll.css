@@ -11,6 +11,14 @@
 .payroll-header .expiry-calendar { gap: .25rem; }
 .payroll-header .expiry-calendar .expiry-calendar-trigger, .payroll-header > button { min-height: 42px; }
 .payroll-panel > p { padding-inline: 1rem; }
+.payroll-upad {
+  min-height: var(--icon-action-size);
+  padding: .25rem .6rem;
+  background: #f2eeff;
+  border-color: #e4dafa;
+  color: #4934aa;
+  font-size: .8rem;
+}
 .payroll-dialog .outlet-fields p { margin: 0; }
 .payroll-breakdown, .payroll-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .55rem .85rem; }
 .payroll-breakdown { margin: 0; padding: .85rem; border-radius: 10px; background: #f4f1fb; }
@@ -43,7 +51,7 @@
   .payroll-table tbody tr {
     --payroll-action-size: 38px;
     --payroll-action-gap: .25rem;
-    --payroll-actions-width: calc(4 * var(--payroll-action-size) + 3 * var(--payroll-action-gap));
+    --payroll-actions-width: calc(3 * var(--payroll-action-size) + 4rem + 3 * var(--payroll-action-gap));
     display: flex;
     flex-wrap: wrap;
     align-content: start;
@@ -56,7 +64,7 @@
   }
   .payroll-table tbody td { display: block; flex: 0 0 calc((100% - .75rem) / 2); min-width: 0; padding: 0; border: 0; }
   .payroll-table td[data-label="Member"] { flex: 1 1 calc(100% - var(--payroll-actions-width) - .75rem); align-self: center; order: -2; font-size: 1rem; font-weight: 700; }
-  .payroll-table td[data-label="Actions"] { flex: 0 0 var(--payroll-actions-width); align-self: center; order: -1; }
+  .payroll-table td[data-label="Actions"] { flex: 0 1 var(--payroll-actions-width); align-self: center; order: -1; }
   .payroll-table td[data-label="Member"] small { font-weight: 500; }
   .payroll-table td:not([data-label="Member"], [data-label="Actions"])::before {
     content: attr(data-label);
@@ -75,7 +83,7 @@
   }
   .payroll-table td[data-label="Net salary"] { flex-basis: 100%; padding: .6rem .7rem; border-radius: 8px; background: #f4f1fb; font-weight: 700; }
   .payroll-table td[data-label="Net salary"] small { font-weight: 400; }
-  .payroll-table .payroll-actions { flex-wrap: nowrap; justify-content: flex-end; gap: var(--payroll-action-gap); }
+  .payroll-table .payroll-actions { justify-content: flex-end; gap: var(--payroll-action-gap); }
   .payroll-table .payroll-actions button { min-height: var(--payroll-action-size); min-width: var(--payroll-action-size); }
 }
 
@@ -83,7 +91,7 @@
   .payroll-header { grid-template-columns: minmax(0, 1fr) auto; justify-content: stretch; padding: .8rem; }
 }
 
-.team-dialog.payroll-history-dialog { width: min(880px, calc(100% - 2rem)); }
+.team-dialog.payroll-history-dialog { width: min(1040px, calc(100% - 2rem)); }
 .payroll-history-dialog .dialog-body { align-content: start; }
 .payroll-history-dialog .dialog-body p { margin: 0; }
 

@@ -269,6 +269,7 @@ function AttendanceConfirmation({ prompt, date, saving, onCancel, onConfirm }) {
           : `તમામ ${prompt.total} ટીમ સભ્યોને હાજર ચિહ્નિત કરવા? આનાથી પસંદ કરેલ તારીખની હાલની સ્થિતિ પણ અપડેટ થશે.`)
         : (prompt.name ? (prompt.status ? 'Mark ' + prompt.name + ' as ' + statuses[prompt.status].label + '?' : 'Clear attendance for ' + prompt.name + '?')
           : 'Mark all ' + prompt.total + ' team members as Present? This also updates any existing statuses for the selected date.')}</p>
+      {prompt.removesTiming && <p>{tr('This will remove the saved shift timing for this date.')}</p>}
       <p className="muted">{fullDay.format(asDate(date))}</p>
     </div>
     <div className="actions dialog-footer">
@@ -451,8 +452,8 @@ export default function Attendance({ members, api }) {
     setDate(nextDate);
   }
 
-  async function save() {
-    const { ids, status } = prompt;
+  async function save({ ids, status, total }) {
+    if (saving) return;
     setSaving(true);
     setError('');
     setMessage('');
@@ -461,7 +462,7 @@ export default function Attendance({ members, api }) {
       await Promise.all(ids.slice(start, start + 8).map(async (id) => {
         try {
           await api('team/attendance/' + date + '/' + encodeURIComponent(id),
-            'PUT', { status: status || null, source: prompt.total ? 'bulk' : undefined });
+            'PUT', { status: status || null, source: total ? 'bulk' : undefined });
           saved.push(id);
         } catch (failure) {
           setError(failure.message);
@@ -476,6 +477,13 @@ export default function Attendance({ members, api }) {
       }
       return next;
     });
+    if (saved.length && status !== 'present' && status !== 'half-day') {
+      setTimings((previous) => {
+        const next = new Map(previous);
+        for (const id of saved) next.delete(id);
+        return next;
+      });
+    }
     if (saved.length) setMessage(lang === 'gu'
       ? `${saved.length} સભ્યની હાજરી સાચવાઈ.`
       : (saved.length === 1 ? 'Attendance saved for 1 member.' : 'Attendance saved for ' + saved.length + ' members.'));
@@ -570,7 +578,18 @@ export default function Attendance({ members, api }) {
                       {' · '}{timing.lateMinutes} {lang === 'gu' ? 'મિનિટ મોડું' : 'min late'} · {timing.overtimeMinutes} {lang === 'gu' ? 'મિનિટ ઓવરટાઇમ' : 'min overtime'}</small>}
                   </div>
                 </div>
-                <span className="attendance-status" data-status={status}>{tr(statuses[status]?.label ?? 'Not marked')}</span>
+                {!status || status === 'present' || status === 'absent' ? (
+                  <div className="attendance-toggle" role="group" aria-label={tr('Attendance') + ' · ' + name}>
+                    {['present', 'absent'].map((value) => <button key={value} type="button" data-status={value}
+                      aria-pressed={status === value} disabled={saving} onClick={() => {
+                        if (status === value) return;
+                        setOpenMenu(null);
+                        const change = { name, ids: [id], status: value };
+                        if (timing && value === 'absent') setPrompt({ ...change, removesTiming: true });
+                        else save(change);
+                      }}>{tr(statuses[value].label)}</button>)}
+                  </div>
+                ) : <span className="attendance-status" data-status={status}>{tr(statuses[status].label)}</span>}
                 <button className="attendance-report" type="button" disabled={reportMember !== null || saving}
                   title={reportMember === id ? (lang === 'gu' ? 'ડાઉનલોડ થઈ રહ્યું છે…' : 'Downloading…') : tr('Download')} aria-busy={reportMember === id}
                   aria-label={tr('Download') + ' · ' + name}
@@ -589,7 +608,7 @@ export default function Attendance({ members, api }) {
                       <IconActionButton action="edit" label={tr('Record shift timing') + ' · ' + name}
                         onClick={() => { setOpenMenu(null); setTimingMember(member); }} /> :
                       <button type="button" onClick={() => { setOpenMenu(null); setTimingMember(member); }}>{tr('Record shift timing')}</button>)}
-                    {[...Object.entries(statuses), ['', { code: '×', label: 'Clear' }]].map(([value, option]) =>
+                    {[...Object.entries(statuses).filter(([value]) => value !== 'holiday'), ['', { code: '×', label: 'Clear' }]].map(([value, option]) =>
                       <button type="button" key={value} disabled={value === (savedStatus ?? '')} onClick={(event) => {
                         event.currentTarget.closest('.attendance-member-actions').firstElementChild.focus();
                         setOpenMenu(null);
@@ -617,7 +636,7 @@ export default function Attendance({ members, api }) {
         </section>
       </AttendanceCalendar>
     </div>
-    {prompt && <AttendanceConfirmation prompt={prompt} date={date} saving={saving} onCancel={() => setPrompt(null)} onConfirm={save} />}
+    {prompt && <AttendanceConfirmation prompt={prompt} date={date} saving={saving} onCancel={() => setPrompt(null)} onConfirm={() => save(prompt)} />}
     {timingMember && <AttendanceTiming member={timingMember} date={date} timing={timings.get(timingMember.id)} api={api}
       onClose={() => setTimingMember(null)} onSaved={(timing) => {
         setTimings((previous) => new Map(previous).set(timingMember.id, timing));

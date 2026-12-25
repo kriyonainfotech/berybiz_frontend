@@ -1,24 +1,91 @@
 .sales-bill-dialog.team-dialog, .sales-invoice-dialog.team-dialog { width: min(990px, calc(100% - 1rem)); }
-.sales-bill-dialog.team-dialog { width: min(1160px, calc(100% - 1rem)); }
-.sales-bill-body.dialog-body { padding: 1rem; background: #f7f7fc; }
-.sales-bill-workspace { display: grid; grid-template-columns: minmax(0, 1fr) minmax(14rem, 17rem); gap: .85rem; align-items: start; }
-.sales-bill-main, .sales-bill-section { display: grid; min-width: 0; gap: .75rem; }
-.sales-bill-section { padding: .85rem; border: 1px solid #e4e1f0; border-radius: 12px; background: #fff; }
-.sales-bill-section h3 { color: #251b4b; }
-.sales-bill-summary { border-top: 3px solid #6451d3; }
-.sales-bill-summary p, .sales-account-hint { margin: 0; font-size: .85rem; }
-.sales-account-hint { color: #625378; }
-.sales-line-heading button { color: #4736bc; }
+.sales-bill-dialog.team-dialog { width: min(1220px, calc(100% - 1rem)); }
+.sales-bill-body.dialog-body { padding: 1.1rem; background: #f3f2f9; }
+.sales-bill-workspace { display: grid; grid-template-columns: minmax(0, 1fr) minmax(17.5rem, 20rem); gap: 1rem; align-items: start; }
+.sales-bill-main { display: grid; min-width: 0; gap: .9rem; }
+.sales-bill-section { display: grid; min-width: 0; gap: .8rem; padding: 1rem; border: 1px solid #e3dff0; border-radius: 14px; background: #fff; box-shadow: 0 1px 2px rgba(37, 27, 75, .04); }
+.sales-bill-preview { padding: 1.15rem; }
+.sales-bill-section h3 { margin: 0; font-size: .98rem; color: #22174a; letter-spacing: -.01em; }
+.sales-section-head { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem .55rem; min-width: 0; }
+.sales-step-badge { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 999px; background: #eeeafc; color: #4736bc; font-size: .78rem; font-weight: 700; flex: 0 0 auto; }
+.sales-count-pill { display: inline-flex; align-items: center; padding: .15rem .55rem; border-radius: 999px; background: #f3f1fb; color: #564682; font-size: .74rem; font-weight: 600; }
+.sales-add-btn { color: #4736bc; background: #f4f1ff; border: 1px solid #d9d0f6; border-radius: 9px; font-weight: 600; font-size: .84rem; padding: .42rem .8rem; transition: background .15s, border-color .15s; }
+.sales-add-btn:hover:not(:disabled) { background: #e9e3fc; border-color: #bfb1f0; }
+
+/* Customer & payment fields */
 .sales-fields, .sales-line { display: grid; gap: .75rem; align-items: end; }
 .sales-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.sales-line {
-  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, .7fr) minmax(0, 1.1fr) auto;
-  background: #f8f7fc; border: 1px solid #e9e5f5; padding: .75rem; border-radius: 10px;
-}
+.sales-customer-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.sales-fields :is(input, label), .sales-line :is(input, label), .sales-item-card :is(input, label) { min-width: 0; }
+
+/* Bill item cards */
+.sales-items-list { display: grid; gap: .8rem; }
+.sales-item-card { display: grid; gap: .72rem; padding: .85rem; border: 1px solid #e1dcf0; border-radius: 12px; background: #faf9fe; transition: border-color .15s; }
+.sales-item-card.has-error { border-color: #e4a3ae; background: #fff9fa; }
+.sales-item-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: .65rem; align-items: end; }
+.sales-item-head .dropdown-trigger > span:first-child { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.sales-item-index { display: inline-grid; place-items: center; height: 42px; min-width: 34px; padding: 0 .45rem; border-radius: 9px; background: #eae5fb; color: #3d2da6; font-size: .78rem; font-weight: 700; }
+.sales-item-head .material-icon-actions { align-self: end; margin-bottom: .15rem; }
+.sales-stock-strip { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem .65rem; padding: 0 .1rem; font-size: .78rem; }
+.sales-stock-pill { display: inline-flex; align-items: center; padding: .18rem .55rem; border-radius: 999px; background: #e8f6ee; color: #16603b; font-weight: 600; }
+.sales-type-badge { display: inline-flex; align-items: center; padding: .18rem .55rem; border-radius: 999px; font-weight: 700; font-size: .72rem; letter-spacing: .02em; }
+.sales-type-badge.is-soda { background: #e7f1ff; color: #1a52a8; }
+.sales-type-badge.is-juice { background: #fff3e0; color: #9c5200; }
+.sales-history-hint { display: inline-flex; align-items: center; padding: .16rem .55rem; border-radius: 999px; background: #f2effa; color: #4b39b8; font-size: .72rem; font-weight: 600; margin-left: auto; }
+.sales-stock-meta { color: #64587e; }
+
+.sales-unit-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem; }
+.sales-unit-panel { display: grid; gap: .5rem; padding: .68rem .72rem; border-radius: 10px; border: 1px solid #e2ddf0; background: #fff; transition: border-color .15s, box-shadow .15s; }
+.sales-unit-box.is-active { border-color: #7c6ae6; background: #fcfbff; box-shadow: 0 0 0 3px rgba(100, 81, 211, .08); }
+.sales-unit-loose.is-active { border-color: #3f84c4; background: #f8fbff; box-shadow: 0 0 0 3px rgba(63, 132, 196, .08); }
+.sales-unit-panel-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; font-size: .78rem; font-weight: 700; letter-spacing: .01em; color: #463a66; }
+.sales-unit-box .sales-unit-panel-head span { color: #4b39b8; }
+.sales-unit-loose .sales-unit-panel-head span { color: #24639d; }
+.sales-unit-panel-head small { font-size: .74rem; font-weight: 500; color: #756991; font-variant-numeric: tabular-nums; }
+.sales-unit-fields { display: grid; grid-template-columns: minmax(0, .62fr) minmax(0, 1fr) minmax(0, 1fr); gap: .5rem; align-items: end; }
+.sales-unit-fields label { font-size: .75rem; color: #5b5075; }
+
+.sales-item-tax { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .65rem; align-items: end; padding: .65rem .72rem; border-radius: 10px; background: #f2effa; border: 1px dashed #d3c9f0; }
+.sales-item-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .65rem; padding-top: .55rem; border-top: 1px solid #e6e1f2; }
+.sales-item-discount-tag { font-size: .78rem; font-weight: 600; color: #9c2033; background: #fceef0; padding: .22rem .55rem; border-radius: 999px; font-variant-numeric: tabular-nums; }
+.sales-item-total-edit { display: flex; align-items: flex-end; gap: .6rem; }
+.sales-item-total-edit label { width: 9.5rem; font-size: .76rem; font-weight: 700; color: #3d2ca8; }
+.sales-item-total-edit input { font-weight: 700; font-size: .98rem; color: #22174a; background: #f3f0ff; border-color: #c7bcf2; font-variant-numeric: tabular-nums; }
+
+/* Sticky summary sidebar */
+.sales-summary-card { position: sticky; top: .5rem; display: grid; border-radius: 14px; overflow: hidden; background: #fff; border: 1px solid #ddd6f2; box-shadow: 0 6px 20px rgba(37, 27, 75, .07); }
+.sales-summary-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; padding: .9rem 1rem; background: linear-gradient(135deg, #24194e 0%, #4736bc 100%); color: #fff; }
+.sales-summary-head h3 { margin: 0; font-size: .98rem; color: #fff; }
+.sales-summary-badge { padding: .18rem .52rem; border-radius: 999px; background: rgba(255, 255, 255, .18); color: #f1edff; font-size: .72rem; font-weight: 600; letter-spacing: .02em; }
+.sales-summary-body { display: grid; gap: .85rem; padding: .95rem 1rem 1rem; }
+.sales-billtype-field { display: grid; gap: .38rem; }
+.sales-billtype-toggle { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .3rem; padding: .24rem; border-radius: 10px; background: #f2f0fa; border: 1px solid #e1dcf0; }
+.sales-billtype-toggle button { min-height: 36px; padding: .3rem .45rem; border: 0; border-radius: 8px; background: transparent; color: #4c416b; font-size: .76rem; font-weight: 600; line-height: 1.15; cursor: pointer; transition: background .15s, color .15s, box-shadow .15s; }
+.sales-billtype-toggle button:hover:not(:disabled):not(.is-selected) { color: #24194e; background: rgba(255, 255, 255, .6); }
+.sales-billtype-toggle button.is-selected { background: #fff; color: #3d2ca8; box-shadow: 0 1px 3px rgba(37, 27, 75, .14); }
+.sales-summary-rows { display: grid; gap: .42rem; margin: 0; padding: .7rem .75rem; border-radius: 10px; background: #f8f7fc; border: 1px solid #ece8f6; font-size: .86rem; font-variant-numeric: tabular-nums; }
+.sales-summary-rows > div { display: flex; justify-content: space-between; gap: .5rem; }
+.sales-summary-rows dt { color: #5f5479; }
+.sales-summary-rows dd { margin: 0; font-weight: 600; color: #24194e; }
+.sales-summary-total { display: flex; align-items: center; justify-content: space-between; gap: .6rem; padding: .82rem .88rem; border-radius: 11px; background: #24194e; color: #fff; font-variant-numeric: tabular-nums; }
+.sales-summary-total > div { display: grid; gap: .12rem; }
+.sales-summary-total span { font-size: .78rem; font-weight: 600; color: #d8d0f8; }
+.sales-summary-total small { font-size: .72rem; color: #b8aceb; }
+.sales-summary-total strong { font-size: 1.32rem; line-height: 1; letter-spacing: -.02em; }
+.sales-summary-hint { margin: 0; font-size: .78rem; line-height: 1.4; color: #675c82; }
+
+/* Dialog footer */
+.sales-bill-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; }
+.sales-footer-meta { font-size: .84rem; font-weight: 600; color: #514473; font-variant-numeric: tabular-nums; }
+.sales-bill-footer .actions { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem; margin-left: auto; }
+
+/* Legacy & shared helpers */
+.sales-account-hint { margin: 0; font-size: .85rem; color: #625378; }
+.sales-line { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, .7fr) minmax(0, 1.1fr) auto; background: #f8f7fc; border: 1px solid #e9e5f5; padding: .75rem; border-radius: 10px; }
+.sales-line-info { grid-column: 1 / -1; display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: .5rem; }
 .sales-line small, .sales-line-stock { grid-column: 1 / -1; }
-.sales-line-stock { margin: 0; }
+.sales-line-stock { margin: 0; font-size: .82rem; }
 .sales-line .material-icon-actions { align-self: end; margin-bottom: .3rem; }
-.sales-fields :is(input, label), .sales-line :is(input, label) { min-width: 0; }
 .sales-line-heading, .sales-invoice-meta, .sales-invoice-brand { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
 .sales-line-heading, .sales-invoice-meta { justify-content: space-between; }
 .sales-empty { margin: 0; padding: 1rem; }
@@ -42,16 +109,37 @@
 .sales-totals dd { margin: 0; }
 .sales-totals > div:last-child { border-top: 1px solid #e0daee; padding-top: .35rem; font-weight: 700; }
 .sales-share { display: inline-flex; align-items: center; min-height: 42px; padding: .45rem .75rem; border-radius: 8px; background: #e7f5ec; color: #145533; text-decoration: none; }
+.sales-eway-body { display: grid; gap: .8rem; }
+.sales-eway-note { margin: 0; font-size: .84rem; line-height: 1.45; }
+.sales-eway-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .7rem; }
+.sales-eway-grid label { min-width: 0; }
+.sales-eway-export { display: flex; justify-content: flex-start; }
+.sales-eway-export button { color: #3d2ca8; background: #f2effc; border: 1px solid #d4cbf5; border-radius: 9px; font-weight: 600; padding: .45rem .85rem; }
+.sales-eway-export button:hover { background: #e6e0fb; }
+.sales-eway-divider { border: 0; border-top: 1px solid #e6e1f2; margin: .1rem 0; }
+@media (max-width: 460px) { .sales-eway-grid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 1080px) {
+  .sales-unit-grid { grid-template-columns: minmax(0, 1fr); }
+}
 @media (max-width: 690px) {
-  .sales-fields, .sales-line { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sales-fields, .sales-customer-grid, .sales-line, .sales-item-tax { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sales-unit-grid { grid-template-columns: minmax(0, 1fr); }
+  .sales-item-tax .dropdown:last-child { grid-column: 1 / -1; }
+  .sales-history-hint { margin-left: 0; }
+  .sales-bill-footer { justify-content: flex-start; }
+  .sales-bill-footer .actions { width: 100%; justify-content: flex-end; margin-left: 0; }
+  .sales-item-total-edit { width: 100%; justify-content: space-between; margin-left: 0; }
+  .sales-item-total-edit label { flex: 1; }
   .sales-line .dropdown:first-child { grid-column: 1 / -1; }
 }
-@media (max-width: 920px) {
+@media (max-width: 960px) {
   .sales-bill-workspace { grid-template-columns: minmax(0, 1fr); }
+  .sales-summary-card { position: static; }
 }
-@media (max-width: 420px) {
-  .sales-fields { grid-template-columns: minmax(0, 1fr); }
-  .sales-bill-body.dialog-body, .sales-bill-section { padding: .65rem; }
+@media (max-width: 440px) {
+  .sales-fields, .sales-customer-grid { grid-template-columns: minmax(0, 1fr); }
+  .sales-unit-fields { grid-template-columns: minmax(0, 1fr); }
+  .sales-bill-body.dialog-body, .sales-bill-section { padding: .7rem; }
 }
 @media print {
   body:has(.sales-invoice-dialog[open]) { background: #fff; }

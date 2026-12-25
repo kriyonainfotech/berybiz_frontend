@@ -230,7 +230,7 @@ const reportSources = {
   outlet: 'Outlet Management',
   returns: 'Sales Returns',
   samples: 'Samples',
-  finance: 'Accounts, Sales & Billing, Sales Returns and Costing',
+  finance: 'Finance, Sales & Billing, Sales Returns and Costing',
   team: 'Team Management, Payroll and Tasks',
   machinery: 'Machinery Management and oiling tasks',
 };

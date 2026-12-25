@@ -7,8 +7,9 @@ import { formatMaterialDate } from './materialDate.js';
 import { readView, saveView } from '../viewStorage.js';
 import { useLanguage } from '../i18n/index.jsx';
 import './Finance.css';
+import ProfitLoss from './ProfitLoss.jsx';
 
-const tabs = ['Income', 'Expense', 'Accounts'];
+const tabs = ['Income', 'Expense', 'Accounts', 'Profit & Loss'];
 const activityTypes = { Income: ['Income', 'Collection'], Expense: ['Expense', 'Supplier payment', 'Sales refund'] };
 const emptyFilters = { accountId: '', from: '', to: '', category: '', activity: '' };
 const savedFinanceView = () => readView('finance-tab', [...tabs, 'Day Book', 'Account Statement', 'Expenses', 'Collections'], 'Accounts');
@@ -17,6 +18,28 @@ const money = (value) => formatMoney.format(value / 100);
 const choices = (items, tr) => items.map((value) => ({ value, label: tr ? tr(value) : value }));
 const debit = (type) => type === 'Expense' || type === 'Supplier payment';
 const partyEntry = (type) => type === 'Collection' || type === 'Supplier payment';
+
+function BankFields({ bank, change }) {
+  const { tr } = useLanguage();
+  const update = (values) => change({ bank: { ...bank, ...values } });
+  return <>
+    <label>{tr('Bank name')}
+      <input required autoComplete="off" maxLength={100} value={bank.bankName}
+        onChange={(event) => update({ bankName: event.target.value })} />
+    </label>
+    <label>{tr('IFSC code')}
+      <input autoComplete="off" spellCheck={false} value={bank.ifsc}
+        onChange={(event) => update({ ifsc: event.target.value })} />
+    </label>
+    <label className="finance-wide">{tr('Account number')}
+      <input type="text" inputMode="numeric" autoComplete="off" required={!bank.lastFour}
+        maxLength={34} pattern="[0-9]{1,34}" value={bank.accountNumber}
+        placeholder={bank.lastFour ? '•••• ' + bank.lastFour : ''}
+        onChange={(event) => update({ accountNumber: event.target.value.replace(/\s/g, '') })} />
+      {bank.lastFour && <small className="muted">{tr('Leave blank to keep the saved account number.')}</small>}
+    </label>
+  </>;
+}
 
 function Records({ headings, rows, empty }) {
   const { tr } = useLanguage();
@@ -123,7 +146,8 @@ export default function Finance({ api, Dialog, admin, actions }) {
 
   function openAccount() {
     setFormError('');
-    setEditor({ kind: 'account', name: '', type: 'Company Bank', partner: '', openingBalance: '0', openingDate: data.today });
+    setEditor({ kind: 'account', name: '', type: 'Company Bank', partner: '', openingBalance: '0', openingDate: data.today,
+      bank: { bankName: '', ifsc: '', accountNumber: '' } });
   }
 
   function openingBalanceFields(account) {
@@ -133,8 +157,9 @@ export default function Finance({ api, Dialog, admin, actions }) {
 
   function openOpeningBalance(account) {
     setFormError('');
-    setEditor({ kind: 'opening', fixedAccount: Boolean(account), ...(account ? openingBalanceFields(account) :
-      { id: '', name: '', type: '', partner: '', openingBalance: '', openingDate: data.today }) });
+    setEditor(account ? { kind: 'opening', fixedAccount: true, ...openingBalanceFields(account),
+      bank: { bankName: '', ifsc: '', ...account.bankDetails, accountNumber: '' } } :
+      { kind: 'opening', id: '', name: '', type: '', partner: '', openingBalance: '', openingDate: data.today });
   }
 
   function openEntry() {
@@ -168,6 +193,7 @@ export default function Finance({ api, Dialog, admin, actions }) {
     setEditor((current) => ({ ...current, ...patch }));
   };
   const changeFilter = (patch) => setFilters((current) => ({ ...current, ...patch }));
+  const showBank = editor?.bank && editor.type !== 'Cash';
   const partyLabel = editor?.type === 'Collection' ? 'Customer' : 'Supplier';
   const partyOptions = (data?.parties ?? []).filter((party) => party.type === 'Both' || party.type === partyLabel)
     .map((party) => ({ value: party.id, label: party.name }));
@@ -175,6 +201,16 @@ export default function Finance({ api, Dialog, admin, actions }) {
   async function save(event) {
     event.preventDefault();
     if (editor.kind === 'view') return;
+    if (showBank) {
+      if (!data.bankDetailsSupported) {
+        setFormError(tr('Restart the backend before saving bank details.'));
+        return;
+      }
+      if (!editor.bank.bankName.trim()) {
+        setFormError(tr('Enter a bank name.'));
+        return;
+      }
+    }
     if (editor.kind === 'opening' && !editor.id) {
       setFormError(tr('Select the account for this opening balance.'));
       return;
@@ -186,10 +222,11 @@ export default function Finance({ api, Dialog, admin, actions }) {
     setBusy(true);
     setFormError('');
     try {
-      const { kind, id, editing, fixedAccount, ...values } = editor;
+      const { kind, id, editing, fixedAccount, bank, ...values } = editor;
       if (kind === 'account' || kind === 'opening') {
         await api('finance/accounts' + (id ? '/' + encodeURIComponent(id) : ''), id ? 'PUT' : 'POST',
-          { ...values, openingBalance: Math.round(Number(values.openingBalance) * 100) });
+          { ...values, openingBalance: Math.round(Number(values.openingBalance) * 100),
+            ...(showBank && { bankDetails: { bankName: bank.bankName, ifsc: bank.ifsc, accountNumber: bank.accountNumber } }) });
       } else if (kind === 'delete') {
         await api('finance/accounts/' + encodeURIComponent(id), 'DELETE');
       } else if (kind === 'deleteEntry') {
@@ -199,7 +236,7 @@ export default function Finance({ api, Dialog, admin, actions }) {
           { ...values, id, amount: Math.round(Number(values.amount) * 100) });
       }
       setEditor(null);
-      setNotice(tr(({ account: 'Account saved.', opening: 'Opening balance saved.', delete: 'Account deleted.', deleteEntry: 'Entry deleted.' })[kind] ??
+      setNotice(tr(({ account: 'Account saved.', opening: fixedAccount ? 'Account saved.' : 'Opening balance saved.', delete: 'Account deleted.', deleteEntry: 'Entry deleted.' })[kind] ??
         (editing ? 'Entry updated.' : 'Entry posted.')));
       try { setData(await api('finance')); setError(''); }
       catch (failure) { setError(failure.message); }
@@ -208,8 +245,8 @@ export default function Finance({ api, Dialog, admin, actions }) {
   }
 
   return <>
-    <PageHeader title={tr('Income, Expense & Accounts')}>
-      {data && <div className="actions finance-header-actions">
+    <PageHeader title={tr('Finance')}>
+      {data && tab !== 'Profit & Loss' && <div className="actions finance-header-actions">
         {canEdit && balances && <button type="button" className="primary" onClick={() => openAccount()}>{tr('Add account')}</button>}
         {canEdit && <button type="button" className="primary" disabled={!activeAccounts.length} onClick={() => openOpeningBalance()}>{tr('Set opening balance')}</button>}
         {canCreate && <button type="button" className="primary" disabled={!activeAccounts.length} onClick={openEntry}>
@@ -232,8 +269,9 @@ export default function Finance({ api, Dialog, admin, actions }) {
             setFilters(emptyFilters);
             saveView('finance-tab', name);
             setNotice('');
-          }}>{tr(name)}</button>)}</nav>
-      <section className="card production-directory finance-directory" aria-label={tr(tab)}>
+          }}>{tr(name === 'Accounts' ? 'Account' : name)}</button>)}</nav>
+      {tab === 'Profit & Loss' ? <ProfitLoss api={api} entries={data.entries} today={data.today} /> :
+      <section className="card production-directory finance-directory" aria-label={tr(tab === 'Accounts' ? 'Account' : tab)}>
         {tab === 'Accounts' && <>
           <div className="finance-toolbar finance-balance-heading">
             <h2>{tr('Bank & cash balances')}</h2><strong>{tr('Total')} {money(totalBalance)}</strong>
@@ -250,6 +288,9 @@ export default function Finance({ api, Dialog, admin, actions }) {
                   setEditor({ kind: 'delete', id: item.id, name: item.name });
                 } : undefined} />
               </div>
+              {item.bankDetails && <p className="finance-bank-summary">
+                {item.bankDetails.bankName} · {item.bankDetails.ifsc && item.bankDetails.ifsc + ' · '}•••• {item.bankDetails.lastFour}
+              </p>}
               <dl>
                 <div><dt>{tr('Current balance')}</dt><dd className={item.balance < 0 ? 'finance-negative' : undefined}>{money(item.balance)}</dd></div>
               </dl>
@@ -293,10 +334,10 @@ export default function Finance({ api, Dialog, admin, actions }) {
                 onDelete={entry.editable && canDelete ? () => openEntryAction('deleteEntry', entry) : undefined} />,
             ])} empty="No entries in this period." />
         </>}
-      </section>
+      </section>}
     </>}
     {editor && <Dialog title={tr(editor.kind === 'delete' ? 'Delete account?' : editor.kind === 'deleteEntry' ? 'Delete entry?' :
-      editor.kind === 'view' ? 'Entry details' : editor.kind === 'opening' ? 'Set opening balance' : editor.kind === 'account' ? 'Add account' :
+      editor.kind === 'view' ? 'Entry details' : editor.kind === 'opening' ? (editor.fixedAccount ? 'Edit account' : 'Set opening balance') : editor.kind === 'account' ? 'Add account' :
         editor.editing ? 'Edit account entry' : 'Record account entry')}
       className="team-member-dialog finance-dialog" busy={busy} onDismiss={() => setEditor(null)}>
       <form onSubmit={save}>
@@ -339,6 +380,7 @@ export default function Finance({ api, Dialog, admin, actions }) {
               <Dropdown label={tr('Account type')} value={editor.type} options={choices(data.accountTypes, tr)} disabled={busy} onChange={(type) => change({ type })} />
               {editor.type === 'Personal Bank' && <label>{tr('Partner')}<input required maxLength={100} value={editor.partner}
                 onChange={(event) => change({ partner: event.target.value })} /></label>}
+              {showBank && <BankFields bank={editor.bank} change={change} />}
             </> : editor.kind === 'opening' ? <>
               {editor.fixedAccount ? <dl className="finance-entry-details finance-wide">
                 <div><dt>{tr('Account')}</dt><dd>{editor.name}</dd></div>
@@ -347,6 +389,7 @@ export default function Finance({ api, Dialog, admin, actions }) {
                   placeholder={tr('Select bank or cash account')} onChange={(id) => change(openingBalanceFields(accountById.get(id)))} />
               </div>}
               {editor.id && <>
+                {showBank && <BankFields bank={editor.bank} change={change} />}
                 <label>{tr('Opening balance (₹)')}<input required type="number" step="0.01" min="-999999999.99" max="999999999.99"
                   value={editor.openingBalance} onChange={(event) => change({ openingBalance: event.target.value })} /></label>
                 <ExpiryCalendar label={tr('Opening date')} required max={data.today} todayValue={data.today} disabled={busy}
@@ -394,7 +437,7 @@ export default function Finance({ api, Dialog, admin, actions }) {
               disabled={busy} aria-busy={busy} /> :
             <button type="submit" className="primary"
               disabled={busy || (editor.kind === 'opening' && !editor.id) || (editor.kind === 'entry' && partyEntry(editor.type) && !partyOptions.length)}>
-              {tr(busy ? 'Working...' : editor.kind === 'account' ? 'Save account' : editor.kind === 'opening' ? 'Save opening balance' :
+              {tr(busy ? 'Working...' : editor.kind === 'account' || editor.fixedAccount ? 'Save account' : editor.kind === 'opening' ? 'Save opening balance' :
                 editor.editing ? 'Save changes' : 'Post entry')}
             </button>)}
         </footer>
