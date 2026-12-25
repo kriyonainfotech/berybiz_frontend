@@ -10,7 +10,6 @@ import FactoryReports from './components/FactoryReports.jsx';
 import RoFilter from './components/RoFilter.jsx';
 import Machinery from './components/Machinery.jsx';
 import SalesBilling from './components/SalesBilling.jsx';
-import Costing from './components/Costing.jsx';
 import Samples from './components/Samples.jsx';
 import SalesReturns from './components/SalesReturns.jsx';
 import Finance from './components/Finance.jsx';
@@ -67,7 +66,7 @@ const sidebarGroups = [
   ['Workspace', ['dashboard', 'personal.dashboard', 'team', 'tasks.management', 'sop.rules']],
   ['Factory Operations', ['materials.stock', 'parties.master', 'production.flavours', 'production.batches',
     'quality.ro', 'machinery.management', 'cylinders.tracking']],
-  ['Sales & Finance', ['sales', 'outlets.management', 'costing.panel', 'finance.accounts']],
+  ['Sales & Finance', ['sales', 'outlets.management', 'finance.accounts']],
   ['Administration', ['reports.overview', 'access', 'settings.company']],
 ];
 const sidebarLabels = {
@@ -76,7 +75,6 @@ const sidebarLabels = {
   'production.flavours': 'Flavour Recipes',
   'machinery.management': 'Machinery',
   'outlets.management': 'Outlets',
-  'costing.panel': 'Costing',
   'finance.accounts': 'Finance',
 };
 
@@ -179,7 +177,6 @@ function MemberPanelPreview({ member, options, onClose }) {
         {page === 'quality.ro' && <RoFilter api={readPreview} Dialog={TeamDialog} admin={false} actions={['view']} />}
         {page === 'machinery.management' && <Machinery api={readPreview} Dialog={TeamDialog} admin={false} actions={['view']} readOnly />}
         {page === 'sales.billing' && <SalesBilling api={readPreview} Dialog={TeamDialog} admin={false} actions={['view']} />}
-        {page === 'costing.panel' && <Costing api={readPreview} Dialog={TeamDialog} />}
         {page === 'sales.samples' && <Samples api={readPreview} Dialog={TeamDialog} />}
         {page === 'sales.returns' && <SalesReturns api={readPreview} Dialog={TeamDialog} admin={false} actions={['view']} />}
         {page === 'finance.accounts' && <Finance api={readPreview} Dialog={TeamDialog} admin={false} actions={['view']} />}
@@ -653,7 +650,7 @@ function App() {
   const link = session.navigation.flatMap((module) => module.links).find((item) => item.id === page);
   const salesLinks = session.navigation.find((module) => module.id === 'sales')?.links ?? [];
   const allLinks = session.navigation.filter((module) => module.id !== 'sales').flatMap((module) => module.links)
-    .filter((item) => item.id !== 'workspace.overview' && item.id !== 'workspace.shift');
+    .filter((item) => item.id !== 'workspace.overview' && item.id !== 'workspace.shift' && item.id !== 'costing.panel');
   const sidebarLinks = new Map(allLinks.map((item) => [item.id, { ...item, label: tr(sidebarLabels[item.id] ?? item.label) }]));
   if (admin) {
     sidebarLinks.set('dashboard', { id: 'dashboard', label: tr('Dashboard') });
@@ -779,8 +776,6 @@ function App() {
         ? <FactoryReports api={api} />
         : link?.id === 'settings.company' && admin
         ? <FactorySettings api={api} onNavigate={navigate} />
-        : link?.id === 'costing.panel'
-        ? <Costing api={api} Dialog={TeamDialog} canEdit={admin || session.user.permissions?.[link.id]?.includes('edit')} />
         : link?.id === 'sales.samples'
         ? <Samples api={api} Dialog={TeamDialog} canCreate={admin || session.user.permissions?.[link.id]?.includes('create')} navigation={salesNavigation} />
         : link?.id === 'sales.returns'
